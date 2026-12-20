@@ -295,7 +295,8 @@ impl WallpaperPlatform for SystemWallpaper {
             };
             ScreenToClient(parent_window, &mut origin).ok()?;
             let style = GetWindowLongPtrW(window, GWL_STYLE);
-            let child = (style & !(WS_POPUP.0 as isize)) | (WS_CHILD.0 | WS_DISABLED.0) as isize;
+            let frame = WS_POPUP.0 | WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0;
+            let child = (style & !(frame as isize)) | (WS_CHILD.0 | WS_DISABLED.0) as isize;
             set_style(window, GWL_STYLE, child)?;
             let extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
             let extended = (extended & !(WS_EX_APPWINDOW.0 as isize))

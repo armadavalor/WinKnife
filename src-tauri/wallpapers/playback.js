@@ -1,3 +1,11 @@
+// Wallpapers share WinKnife's WebView2 process, so peer connections are removed
+// here; requests are already limited by CSP and the resource filter.
+(() => {
+  if (location.origin !== "https://winknife-wp.localhost") return;
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel"]) {
+    try { Object.defineProperty(window, name, { value: undefined, configurable: false }); } catch {}
+  }
+})();
 // Let packages use their usual animation API while respecting the configured FPS.
 (() => {
   if (location.origin !== "https://winknife-wp.localhost" ||
