@@ -98,6 +98,22 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             args: json!({}),
         },
         Probe {
+            command: "wallpaper_get",
+            args: json!({}),
+        },
+        Probe {
+            command: "wallpaper_save",
+            args: json!({ "preferences": { "fps": 0 } }),
+        },
+        Probe {
+            command: "wallpaper_import",
+            args: json!({ "source": &root }),
+        },
+        Probe {
+            command: "wallpaper_unlist",
+            args: json!({ "id": "pilot" }),
+        },
+        Probe {
             command: "dashboard_summary",
             args: json!({}),
         },

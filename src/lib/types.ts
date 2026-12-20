@@ -1563,3 +1563,23 @@ export interface UpdateState {
   prompted: boolean;
   notice: UpdateNotice | null;
 }
+
+/** Live wallpaper settings as persisted by the backend. */
+export interface WallpaperPreferences {
+  enabled: boolean;
+  packageId: string;
+  fps: 15 | 20 | 30;
+  pauseOnBattery: boolean;
+}
+
+/** Wallpaper package metadata, without access to its filesystem path. */
+export interface WallpaperPackage {
+  id: string;
+  name: string;
+  layout: "virtual-desktop" | "per-monitor";
+}
+
+export interface WallpaperConfiguration {
+  preferences: WallpaperPreferences;
+  packages: WallpaperPackage[];
+}

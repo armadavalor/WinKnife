@@ -40,6 +40,8 @@ pub(crate) mod restore_point;
 pub(crate) mod signature;
 pub(crate) mod tasks;
 pub(crate) mod volume;
+#[cfg(windows)]
+pub(crate) mod wallpaper;
 
 use std::sync::Arc;
 

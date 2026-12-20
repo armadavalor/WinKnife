@@ -425,8 +425,26 @@ pub fn manage_state<R: tauri::Runtime>(
 /// test dispatches.
 pub fn invoke_handler<R: tauri::Runtime>(
 ) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    let dispatch = application_commands::<R>();
+    move |invoke: tauri::ipc::Invoke<R>| {
+        if invoke.message.webview_ref().label() != "main" {
+            invoke
+                .resolver
+                .reject("The wallpaper window has no IPC access.");
+            return true;
+        }
+        dispatch(invoke)
+    }
+}
+
+fn application_commands<R: tauri::Runtime>(
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         commands::list_modules,
+        commands::wallpaper_get,
+        commands::wallpaper_save,
+        commands::wallpaper_import,
+        commands::wallpaper_unlist,
         commands::dashboard_summary,
         commands::start_scan,
         commands::cancel_scan,
@@ -579,7 +597,7 @@ pub fn run() {
         core::platform::wait_for_exit(pid);
     }
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // First, so a second launch is turned away before any other plugin or
         // `setup` runs in it: it forwards its argv here and exits, and never
         // opens the database or re-arms a persisted timer (issue #3).
@@ -589,6 +607,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .register_uri_scheme_protocol("winknife-wp", modules::wallpaper::protocol)
         .setup(move |app| {
             let app_data_dir = app
                 .path()
@@ -614,12 +633,38 @@ pub fn run() {
             tray::install(app.handle())?;
             spawn_ticker(app.handle().clone(), timer);
             window::restore_and_track(app.handle());
+            #[cfg(windows)]
+            {
+                use modules::wallpaper::desktop::Engine;
+
+                let config = managed_database(app.handle())
+                    .and_then(|db| {
+                        modules::wallpaper::load(&db).inspect_err(|err| {
+                        tracing::warn!(error = %err, "wallpaper: settings could not be loaded");
+                    }).ok()
+                    })
+                    .unwrap_or_default();
+                app.manage(Engine::new(&config, !dry_run));
+                Engine::schedule(app.handle());
+            }
 
             Ok(())
         })
         .invoke_handler(invoke_handler())
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|handle, event| {
+            #[cfg(windows)]
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(engine) = handle.try_state::<modules::wallpaper::desktop::Engine>() {
+                    engine.stop(handle);
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = (handle, event);
+        }),
+        Err(err) => tracing::error!(error = %err, "error while running tauri application"),
+    }
 }
 
 /// Drive the timer once a second: emit a tick, fire warnings, refresh the tray.
@@ -627,6 +672,8 @@ fn spawn_ticker(app: tauri::AppHandle, timer: Arc<ShutdownTimer>) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio_sleep(TICK_INTERVAL).await;
+            #[cfg(windows)]
+            modules::wallpaper::desktop::Engine::schedule(&app);
             match timer.tick(chrono::Utc::now()) {
                 Tick::Idle => tray::set_tooltip(&app, None),
                 Tick::Counting {
@@ -716,8 +763,21 @@ mod window {
         // hundreds of events and a settings write per pixel is absurd.
         let handle = app.clone();
         window.on_window_event(move |event| {
-            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 save(&handle);
+                #[cfg(windows)]
+                if handle.try_state::<crate::modules::wallpaper::desktop::Engine>()
+                    .is_some_and(|engine| engine.enabled())
+                {
+                    if let Some(main) = handle.get_webview_window("main") {
+                        api.prevent_close();
+                        if let Err(err) = main.hide() {
+                            tracing::warn!(error = %err, "wallpaper: could not hide the main window");
+                        }
+                    }
+                }
+                #[cfg(not(windows))]
+                let _ = api;
             }
         });
         // Also on the app-wide exit path, because a tray "Quit" never asks the
@@ -812,7 +872,14 @@ mod tray {
                 }
             }
             ITEM_CANCEL => cancel_timer(app),
-            ITEM_QUIT => app.exit(0),
+            ITEM_QUIT => {
+                #[cfg(windows)]
+                if let Some(engine) = app.try_state::<crate::modules::wallpaper::desktop::Engine>()
+                {
+                    engine.stop(app);
+                }
+                app.exit(0);
+            }
             other => tracing::debug!(item = other, "unhandled tray menu item"),
         }
     }

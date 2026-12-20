@@ -71,11 +71,16 @@ tauri = { version = "2", features = ["test"] }
 # Win32 calls (recycle bin shell API, SetSuspendState) live behind the wrappers
 # in `core/platform`, never called directly from module code.
 [target."cfg(windows)".dependencies]
+webview2-com = "0.38"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     # DISM writes its pipe output in the OEM code page; the repair kit turns
     # it into text with `MultiByteToWideChar` (core/platform/repair.rs).
     "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemServices",
+    "Win32_UI_HiDpi",
     "Win32_Storage_FileSystem",
     # Authenticode publisher lookup for the startup manager
     # (core/platform/signature.rs).
@@ -107,6 +112,7 @@ windows = { version = "0.61", features = [
     "Win32_System_Restore",
     "Win32_System_Threading",
     "Win32_System_Wmi",
+    "Win32_System_WindowsProgramming",
     # The file unlocker asks the Restart Manager who holds a file, and reads
     # a holder's start time and exe path (core/platform/restart_manager.rs).
     "Win32_System_RestartManager",

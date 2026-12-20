@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use chrono::Utc;
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 use uuid::Uuid;
 
 use crate::core::brain::Brain;
@@ -65,6 +65,7 @@ use crate::modules::scheduled_scan::{
     self, AutoQuarantine, ScheduledReport, ScheduledScanSettings, ScheduledScanState, SkipReason,
 };
 use crate::modules::shutdown_timer::{ScheduleMode, ShutdownTimer, TimerStatus};
+use crate::modules::wallpaper;
 use crate::modules::{context_menu, startup, treemap, tweaks};
 use crate::modules::{empty_folders, uninstaller};
 
@@ -4182,4 +4183,85 @@ mod tests {
             assert_eq!(finding.module, "startup");
         }
     }
+}
+
+/* -------------------------------------------------------------------------
+ * Live wallpaper
+ * ---------------------------------------------------------------------- */
+
+/// Read the wallpaper settings and package list.
+///
+/// # Errors
+/// Returns an error when settings storage cannot be read.
+#[tauri::command(async)]
+pub fn wallpaper_get(db: State<'_, Arc<Database>>) -> Result<wallpaper::Configuration, ApiError> {
+    guarded("wallpaper_get", || Ok(wallpaper::load(&db)?))
+}
+
+/// Persist new wallpaper preferences.
+///
+/// # Errors
+/// Returns an error for invalid preferences or if saving fails.
+#[tauri::command(async)]
+pub fn wallpaper_save<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    preferences: wallpaper::Preferences,
+) -> Result<wallpaper::Configuration, ApiError> {
+    guarded("wallpaper_save", || {
+        let config = wallpaper::save(&db, preferences)?;
+        #[cfg(windows)]
+        wallpaper::desktop::Engine::refresh(&app);
+        #[cfg(not(windows))]
+        let _ = app;
+        Ok(config)
+    })
+}
+
+/// Copy a local wallpaper package into the library.
+///
+/// # Errors
+/// Returns an error when validation, copying or saving fails.
+#[tauri::command]
+pub async fn wallpaper_import<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    services: State<'_, Services>,
+    source: PathBuf,
+) -> Result<wallpaper::Configuration, ApiError> {
+    guarded_async("wallpaper_import", async move {
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|err| CoreError::AppDataDir(err.to_string()))?;
+        let db = Arc::clone(db.inner());
+        let quarantine = services.quarantine.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            wallpaper::import(&db, &quarantine, &data_dir, &source)
+        })
+        .await
+        .map_err(|err| CoreError::Io(std::io::Error::other(err.to_string())))?
+        .map_err(ApiError::from)
+    })
+    .await
+}
+
+/// Remove a package from the list and use the pilot if it was selected.
+///
+/// # Errors
+/// Returns an error for the built-in pilot or when saving fails.
+#[tauri::command(async)]
+pub fn wallpaper_unlist<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    id: String,
+) -> Result<wallpaper::Configuration, ApiError> {
+    guarded("wallpaper_unlist", || {
+        let config = wallpaper::unlist(&db, &id)?;
+        #[cfg(windows)]
+        wallpaper::desktop::Engine::refresh(&app);
+        #[cfg(not(windows))]
+        let _ = app;
+        Ok(config)
+    })
 }

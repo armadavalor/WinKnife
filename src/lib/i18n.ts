@@ -17,6 +17,17 @@ export type Locale = "en" | "tr";
 export const DEFAULT_LOCALE: Locale = "en";
 
 const en = {
+  "module.wallpaper.name": "Live wallpaper",
+  "module.wallpaper.description": "Play a local animated wallpaper behind desktop icons.",
+  "wallpaper.enabled": "Enable live wallpaper",
+  "wallpaper.packages": "Wallpaper packages",
+  "wallpaper.add": "Add folder",
+  "wallpaper.remove": "Remove",
+  "wallpaper.fps": "Frame rate limit",
+  "wallpaper.battery": "Pause on battery",
+  "wallpaper.virtualDesktop": "Combined desktop",
+  "wallpaper.perMonitor": "Per monitor",
+  "wallpaper.error": "The wallpaper settings could not be updated.",
   "app.name": APP_NAME,
   "app.tagline": APP_TAGLINE,
 
@@ -1264,6 +1275,17 @@ const en = {
 
 /** Turkish overrides. Missing keys fall back to English. */
 const tr: Partial<Record<TranslationKey, string>> = {
+  "module.wallpaper.name": "Hareketli duvar kağıdı",
+  "module.wallpaper.description": "Masaüstü simgelerinin arkasında yerel bir hareketli duvar kağıdı oynat.",
+  "wallpaper.enabled": "Hareketli duvar kağıdını aç",
+  "wallpaper.packages": "Duvar kağıdı paketleri",
+  "wallpaper.add": "Klasör ekle",
+  "wallpaper.remove": "Kaldır",
+  "wallpaper.fps": "Kare hızı sınırı",
+  "wallpaper.battery": "Pildeyken durdur",
+  "wallpaper.virtualDesktop": "Birleşik masaüstü",
+  "wallpaper.perMonitor": "Her monitörde ayrı",
+  "wallpaper.error": "Duvar kağıdı ayarları güncellenemedi.",
   "quarantine.removeNotMarked":
     "{path} kaldırılmadı: geri yüklemesi hiç reddedilmedi, bu yüzden elle kaldırılan bir öğe değil. Saklama süresi bitene kadar kalır ve hâlâ geri yükleyebilirsin.",
   "status.version": "Sürüm {version}",
