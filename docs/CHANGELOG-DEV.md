@@ -3001,3 +3001,16 @@ The Network screen (C14) already listed listening ports and connections with PID
 
 - Added EN/TR reason keys and typed parameters for environment variable flags, file unlocker rows, hosts validation, network rows, System Protection status, and disk map tag refusals. Kept the human-readable English fallback.
 - Extended reason-key coverage to the remaining modules, including the scheduled scan skip reasons already translated through their stable codes.
+
+## 2026-12-20 — Monitor brightness, round 2
+
+Added DDC/CI contrast, relative brightness sync with a fixed drag baseline, and
+saved monitor profiles in the module settings store. Profile undo restores raw
+values from the pre-apply snapshot. Windows writes resolve a unique display and
+read back each change. Capability cards fetch optional MCCS and VCP details on
+open with a session cache and a two-second response deadline.
+
+The existing native tray menu gets a Brightness submenu with built-in and saved profiles,
+quick levels, and undo. It reuses the tray icon and main window. Game uses a 50%
+contrast baseline on supported external displays. Reading and Night adjust
+brightness.
