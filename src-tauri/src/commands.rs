@@ -59,6 +59,7 @@ use crate::modules::env_vars::{EnvChange, EnvListing, EnvPreview, EnvVarService}
 use crate::modules::hosts::{HostsBackup, HostsDocument, HostsPreview, HostsService, SaveOutcome};
 use crate::modules::keep_awake::{KeepAwake, KeepAwakeStatus};
 use crate::modules::legacy_panels::{LegacyPanelsService, PanelInfo};
+use crate::modules::monitor_brightness::{MonitorBrightnessRow, MonitorBrightnessService};
 use crate::modules::repair::{RepairOutcome, RepairService, RepairTool, RepairToolInfo};
 use crate::modules::restore_point::{CreateOutcome, RestorePointService, RestorePointStatus};
 use crate::modules::scheduled_scan::{
@@ -3687,6 +3688,46 @@ pub async fn keep_awake_stop(
 #[tauri::command(async)]
 pub fn keep_awake_status(engine: State<'_, Arc<KeepAwake>>) -> Result<KeepAwakeStatus, ApiError> {
     guarded("keep_awake_status", || Ok(engine.status()))
+}
+
+fn brightness_error(error: impl std::fmt::Display) -> ApiError {
+    tracing::warn!(%error, "monitor brightness request failed");
+    ApiError::new(
+        "monitor_brightness_failed",
+        "The display request could not be completed.",
+    )
+}
+
+/// Read connected displays and their brightness without changing any values.
+#[tauri::command]
+pub async fn monitor_brightness_list(
+    service: State<'_, Arc<MonitorBrightnessService>>,
+) -> Result<Vec<MonitorBrightnessRow>, ApiError> {
+    guarded_async("monitor_brightness_list", async {
+        let service = Arc::clone(&service);
+        tauri::async_runtime::spawn_blocking(move || service.list().map_err(brightness_error))
+            .await
+            .map_err(brightness_error)?
+    })
+    .await
+}
+
+/// Apply a user-selected percentage to one connected display.
+#[tauri::command]
+pub async fn monitor_brightness_set(
+    id: String,
+    percent: u8,
+    service: State<'_, Arc<MonitorBrightnessService>>,
+) -> Result<u8, ApiError> {
+    guarded_async("monitor_brightness_set", async {
+        let service = Arc::clone(&service);
+        tauri::async_runtime::spawn_blocking(move || {
+            service.set(&id, percent).map_err(brightness_error)
+        })
+        .await
+        .map_err(brightness_error)?
+    })
+    .await
 }
 
 /* -------------------------------------------------------------------------
