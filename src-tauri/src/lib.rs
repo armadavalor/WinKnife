@@ -417,6 +417,12 @@ pub fn manage_state<R: tauri::Runtime>(
     app.manage(database);
     app.manage(Arc::clone(&timer));
     app.manage(Arc::new(modules::keep_awake::build(app, dry_run)));
+    app.manage(Arc::new(
+        modules::monitor_brightness::MonitorBrightnessService::new(
+            Box::new(core::platform::monitor_brightness::SystemMonitorBrightness),
+            dry_run,
+        ),
+    ));
 
     Ok(timer)
 }
@@ -512,6 +518,8 @@ pub fn invoke_handler<R: tauri::Runtime>(
         commands::keep_awake_status,
         commands::taskbar_style_get,
         commands::taskbar_style_set,
+        commands::monitor_brightness_list,
+        commands::monitor_brightness_set,
         commands::unlocker_query,
         commands::unlocker_request_close,
         commands::elevation_status,
@@ -619,6 +627,28 @@ pub fn run() {
             tray::install(app.handle())?;
             spawn_ticker(app.handle().clone(), timer);
             window::restore_and_track(app.handle());
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                use tauri::Emitter;
+
+                let handle = app.handle().clone();
+                let result = window
+                    .hwnd()
+                    .map_err(|err| err.to_string())
+                    .and_then(|hwnd| {
+                        core::platform::monitor_brightness::watch_displays(
+                        windows::Win32::Foundation::HWND(hwnd.0),
+                        move || {
+                            if let Err(error) = handle.emit("monitor-brightness:changed", ()) {
+                                tracing::debug!(%error, "could not notify UI of display change");
+                            }
+                        },
+                    ).map_err(|err| err.to_string())
+                    });
+                if let Err(error) = result {
+                    tracing::warn!(%error, "automatic display refresh unavailable");
+                }
+            }
 
             Ok(())
         })

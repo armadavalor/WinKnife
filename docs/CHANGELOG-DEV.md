@@ -3010,3 +3010,7 @@ two wakeups per second while enabled, each with a taskbar enumeration and at
 most one additional enumeration for the maximized-window check. The disabled
 tool has no worker. CPU usage and the visual effects on Windows 10 and Windows 11
 were not measured in this session.
+
+## 2026-12-20 — Monitor brightness
+
+- Added native DDC/CI and WMI brightness controls with per-display and shared sliders, display-change refresh and EN/TR text. Drag writes are coalesced per display. Ambiguous mirrored DDC/CI targets are listed with controls disabled.

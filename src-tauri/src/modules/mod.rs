@@ -39,6 +39,7 @@ register_modules! {
     restore_point => restore_point::RestorePointModule,
     shutdown_timer => shutdown_timer::ShutdownTimerModule,
     keep_awake => keep_awake::KeepAwakeModule,
+    monitor_brightness => monitor_brightness::MonitorBrightnessModule,
     empty_folders => empty_folders::EmptyFoldersModule,
     file_unlocker => file_unlocker::FileUnlockerModule,
     legacy_panels => legacy_panels::LegacyPanelsModule,
