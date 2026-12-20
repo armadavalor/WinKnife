@@ -417,6 +417,16 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             command: "network_list",
             args: json!({}),
         },
+        // Read-only: lists displays and their current brightness.
+        Probe {
+            command: "monitor_brightness_list",
+            args: json!({}),
+        },
+        // Refused: unknown display id, and real writes are disarmed in tests.
+        Probe {
+            command: "monitor_brightness_set",
+            args: json!({ "id": "probe-missing-display", "percent": 50 }),
+        },
         // Read-only: the backend answers with no adapters while disarmed.
         Probe {
             command: "dns_state",

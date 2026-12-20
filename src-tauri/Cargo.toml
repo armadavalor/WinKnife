@@ -74,6 +74,8 @@ tauri = { version = "2", features = ["test"] }
 webview2-com = "0.38"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Devices_Display",
+    "Win32_Graphics_Gdi",
     # DISM writes its pipe output in the OEM code page; the repair kit turns
     # it into text with `MultiByteToWideChar` (core/platform/repair.rs).
     "Win32_Globalization",

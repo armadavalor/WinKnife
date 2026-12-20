@@ -40,6 +40,7 @@ register_modules! {
     shutdown_timer => shutdown_timer::ShutdownTimerModule,
     keep_awake => keep_awake::KeepAwakeModule,
     wallpaper => wallpaper::WallpaperModule,
+    monitor_brightness => monitor_brightness::MonitorBrightnessModule,
     empty_folders => empty_folders::EmptyFoldersModule,
     file_unlocker => file_unlocker::FileUnlockerModule,
     legacy_panels => legacy_panels::LegacyPanelsModule,

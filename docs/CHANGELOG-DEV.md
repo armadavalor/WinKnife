@@ -3008,3 +3008,7 @@ imports. Asset reads are bounded. WebView2 retries navigation, rebuilds after
 process failure, and filters frame navigation. Application IPC is restricted to
 the main webview at runtime. AppManifest permissions and Windows WebView2
 network and recovery measurements are deferred.
+
+## 2026-12-20 — Monitor brightness
+
+- Added native DDC/CI and WMI brightness controls with per-display and shared sliders, display-change refresh and EN/TR text. Drag writes are coalesced per display. Ambiguous mirrored DDC/CI targets are listed with controls disabled.
