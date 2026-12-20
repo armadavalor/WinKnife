@@ -24,7 +24,7 @@
   import EmptyState from "$lib/components/EmptyState.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatBytes, formatDateTime, truncatePath } from "$lib/format";
-  import { t } from "$lib/i18n";
+  import { t, tReason } from "$lib/i18n";
   import { quarantineStore } from "$lib/stores/quarantine.svelte";
   import { settingsStore } from "$lib/stores/settings.svelte";
   import { theme } from "$lib/stores/theme.svelte";
@@ -827,7 +827,7 @@
               {#each outcome.notMoved as refusal (refusal.path)}
                 <li>
                   <span class="font-mono">{truncatePath(refusal.path, 80)}</span>
-                  <span class="text-ink-faint">— {refusal.reason}</span>
+                  <span class="text-ink-faint">— {tReason(refusal)}</span>
                 </li>
               {/each}
             </ul>

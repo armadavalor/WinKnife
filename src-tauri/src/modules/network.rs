@@ -5,10 +5,13 @@
 //! `core/platform/network.rs` reads the OS tables; this file turns them into
 //! rows with a plain-language reason and sorts them.
 
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::path::Path;
 
 use serde::Serialize;
+
+use crate::core::types::{ReasonKey, ReasonParam};
 
 use crate::core::error::Result;
 use crate::core::module::{ModuleCapabilities, ModuleCategory, ModuleManifest, ToolModule};
@@ -52,6 +55,8 @@ pub struct PortRow {
     pub exe_path: Option<String>,
     /// Why this row looks the way it does, in a sentence.
     pub reason: String,
+    pub reason_key: String,
+    pub reason_params: BTreeMap<String, ReasonParam>,
 }
 
 const IDLE_PID: u32 = 0;
@@ -105,30 +110,50 @@ fn is_windows_file(exe: &Path, system_root: Option<&str>) -> bool {
     norm(&exe.to_string_lossy()).starts_with(&format!("{root}\\"))
 }
 
-fn who(pid: u32, exe: Option<&Path>, system_root: Option<&str>) -> &'static str {
+fn who(pid: u32, exe: Option<&Path>, system_root: Option<&str>) -> (&'static str, &'static str) {
     if pid <= SYSTEM_PID {
-        "System process"
+        ("System process", "network.reason.who.system")
     } else {
         match exe {
-            Some(path) if is_windows_file(path, system_root) => "Windows component",
-            Some(_) => "Program",
-            None => "A process Windows keeps private (protected, elevated or already gone)",
+            Some(path) if is_windows_file(path, system_root) => {
+                ("Windows component", "network.reason.who.windows")
+            }
+            Some(_) => ("Program", "network.reason.who.program"),
+            None => (
+                "A process Windows keeps private (protected, elevated or already gone)",
+                "network.reason.who.private",
+            ),
         }
     }
 }
 
-fn reach_text(reach: Reach) -> &'static str {
+fn reach_text(reach: Reach) -> (&'static str, &'static str) {
     match reach {
-        Reach::AllInterfaces => "reachable from every network this PC is on",
-        Reach::LocalOnly => "reachable from this PC only",
-        Reach::OneInterface => "bound to one network address",
+        Reach::AllInterfaces => (
+            "reachable from every network this PC is on",
+            "network.reason.reach.all",
+        ),
+        Reach::LocalOnly => ("reachable from this PC only", "network.reason.reach.local"),
+        Reach::OneInterface => ("bound to one network address", "network.reason.reach.one"),
     }
 }
 
-fn reason_for(who: &str, reach: Reach, kind: RowKind) -> String {
+fn reason_for((who, who_key): (&str, &str), reach: Reach, kind: RowKind) -> (String, ReasonKey) {
+    let who_param = ReasonKey::plain(who_key);
     match kind {
-        RowKind::Listening => format!("{who}, waiting for connections: {}.", reach_text(reach)),
-        RowKind::Connection => format!("{who}, with a connection open right now."),
+        RowKind::Listening => {
+            let (reach, reach_key) = reach_text(reach);
+            (
+                format!("{who}, waiting for connections: {reach}."),
+                ReasonKey::plain("network.reason.listening")
+                    .with("who", who_param)
+                    .with("reach", ReasonKey::plain(reach_key)),
+            )
+        }
+        RowKind::Connection => (
+            format!("{who}, with a connection open right now."),
+            ReasonKey::plain("network.reason.connection").with("who", who_param),
+        ),
     }
 }
 
@@ -146,7 +171,7 @@ pub fn rows_from(sockets: &[RawSocket], system_root: Option<&str>) -> Vec<PortRo
             };
             let reach = reach_of(socket.local);
             let exe = socket.exe.as_deref();
-            let reason = reason_for(who(socket.pid, exe, system_root), reach, kind);
+            let (reason, key) = reason_for(who(socket.pid, exe, system_root), reach, kind);
             Some(PortRow {
                 protocol: match socket.protocol {
                     Protocol::Tcp => "TCP",
@@ -163,6 +188,8 @@ pub fn rows_from(sockets: &[RawSocket], system_root: Option<&str>) -> Vec<PortRo
                 process_name: process_name(socket.pid, exe),
                 exe_path: exe.map(|p| p.to_string_lossy().into_owned()),
                 reason,
+                reason_key: key.key,
+                reason_params: key.params,
             })
         })
         .collect();

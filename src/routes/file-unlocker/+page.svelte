@@ -24,7 +24,7 @@
   import InfoTip from "$lib/components/InfoTip.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatCount } from "$lib/format";
-  import { t, tDynamic, tModuleName } from "$lib/i18n";
+  import { t, tReason, tDynamic, tModuleName } from "$lib/i18n";
   import { moduleStore } from "$lib/stores/modules.svelte";
   import type { CloseOutcome, LockRow, UnlockerReport } from "$lib/types";
 
@@ -101,17 +101,6 @@
     status = "idle";
     errorText = null;
     notice = null;
-  }
-
-  function holdsText(row: LockRow): string {
-    return row.attributed
-      ? t("unlocker.holdsSome", { count: row.held_count })
-      : t("unlocker.holdsUnattributed");
-  }
-
-  function reasonText(row: LockRow): string {
-    const policy = tDynamic(`unlocker.reason.${row.reason_code}`, "");
-    return policy ? `${holdsText(row)} ${policy}` : row.reason;
   }
 
   function outcomeText(app: string, outcome: CloseOutcome): string {
@@ -245,7 +234,7 @@
         <p class="font-medium">{t("unlocker.skippedTitle")}</p>
         <ul class="mt-1 flex flex-col gap-0.5">
           {#each report.skipped as skipped (skipped.path)}
-            <li><span class="font-mono">{skipped.path}</span> — {skipped.reason}</li>
+            <li><span class="font-mono">{skipped.path}</span> — {tReason(skipped)}</li>
           {/each}
         </ul>
       </div>
@@ -283,8 +272,8 @@
                   {row.exe_path}
                 </p>
               {/if}
-              <p class="mt-1.5 text-xs leading-relaxed text-ink-muted" title={row.reason}>
-                {reasonText(row)}
+              <p class="mt-1.5 text-xs leading-relaxed text-ink-muted" title={tReason(row)}>
+                {tReason(row)}
               </p>
               {#if row.held_files.length > 0}
                 <ul class="mt-1.5 flex flex-col gap-0.5">

@@ -21,7 +21,7 @@
   import LoadingNote from "$lib/components/LoadingNote.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatDateTime } from "$lib/format";
-  import { t, tModuleDescription, tModuleName } from "$lib/i18n";
+  import { t, tReason, tModuleDescription, tModuleName } from "$lib/i18n";
   import { moduleStore } from "$lib/stores/modules.svelte";
   import {
     isApiError,
@@ -264,7 +264,7 @@
                   {:else if line.kind.kind === "invalid"}
                     <span class="truncate font-mono text-sm">{line.text}</span>
                     <span class="text-xs text-risk-danger">
-                      {t("hosts.invalid", { line: line.number, reason: line.kind.reason })}
+                      {t("hosts.invalid", { line: line.number, reason: tReason(line.kind) })}
                     </span>
                   {:else}
                     <span class="truncate font-mono text-sm text-ink-faint line-through">{line.text}</span>
@@ -358,8 +358,8 @@
             {#each problems as problem, index (index)}
               <li>
                 {problem.line === null
-                  ? problem.reason
-                  : t("hosts.invalid", { line: problem.line, reason: problem.reason })}
+                  ? tReason(problem)
+                  : t("hosts.invalid", { line: problem.line, reason: tReason(problem) })}
               </li>
             {/each}
           </ul>

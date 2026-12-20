@@ -43,7 +43,7 @@
 //! Nothing in this file writes to the filesystem. `scan` and `children` walk and
 //! read directory entries; the only writes are to the app's own SQLite cache.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
@@ -57,7 +57,7 @@ use crate::core::module::{ModuleCapabilities, ModuleCategory, ModuleManifest, To
 use crate::core::path_compare::CanonicalPath;
 use crate::core::scanner::{self, CancellationToken, WalkOptions};
 use crate::core::types::{
-    Action, Finding, FindingKind, Justification, ReasonKey, Recommendation, RiskBucket,
+    Action, Finding, FindingKind, Justification, ReasonKey, ReasonParam, Recommendation, RiskBucket,
 };
 
 /// Module id, also the `module` of every finding [`propose`] makes.
@@ -980,8 +980,12 @@ const TAGGED_CONFIDENCE: u8 = 100;
 pub struct TaggedRefusal {
     /// The path as the UI sent it.
     pub path: PathBuf,
-    /// Plain-language reason, shown verbatim.
+    /// Plain-language fallback.
     pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason_key: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub reason_params: BTreeMap<String, ReasonParam>,
 }
 
 /// One tagged file as the map showed it: the snapshot the move is checked against.
@@ -1026,10 +1030,16 @@ pub fn propose(items: &[TaggedItem], brain: &Brain) -> TaggedProposal {
                 out.findings.push(finding);
                 out.recommendations.push(recommendation);
             }
-            Err(reason) => out.refused.push(TaggedRefusal {
-                path: path.clone(),
-                reason,
-            }),
+            Err((reason, key)) => {
+                let (reason_key, reason_params) =
+                    key.map_or_else(Default::default, |key| (Some(key.key), key.params));
+                out.refused.push(TaggedRefusal {
+                    path: path.clone(),
+                    reason,
+                    reason_key,
+                    reason_params,
+                });
+            }
         }
     }
     out
@@ -1038,14 +1048,14 @@ pub fn propose(items: &[TaggedItem], brain: &Brain) -> TaggedProposal {
 fn tagged_file(
     item: &TaggedItem,
     brain: &Brain,
-) -> std::result::Result<(Finding, Recommendation), String> {
+) -> std::result::Result<(Finding, Recommendation), (String, Option<ReasonKey>)> {
     let path = item.path.as_path();
     if let Some(refusal) = brain.path_refusal(path) {
-        return Err(refusal.reason);
+        return Err((refusal.reason, refusal.reason_key));
     }
     // Same check gate 4 runs, against the values the map showed, not today's.
-    if let Some(reason) = tagged_refusal(path, item.size_bytes, item.modified) {
-        return Err(reason.trim_start_matches("skipped: ").to_owned());
+    if let Some((reason, key)) = tagged_file_refusal(path, item.size_bytes, item.modified) {
+        return Err((reason, Some(key)));
     }
     let mut finding = Finding::new(MODULE_ID, path, FindingKind::File);
     finding.size_bytes = item.size_bytes;
@@ -1062,7 +1072,7 @@ fn tagged_file(
             modified: item.modified,
         },
     )
-    .map_err(|err| err.to_string())?
+    .map_err(|err| (err.to_string(), None))?
     .with_reason_key(Some(ReasonKey::plain("treemap.tagged")));
     Ok((finding, recommendation))
 }
@@ -1128,27 +1138,38 @@ pub fn tagged_refusal(
     size_bytes: u64,
     modified: Option<DateTime<Utc>>,
 ) -> Option<String> {
+    tagged_file_refusal(path, size_bytes, modified).map(|(reason, _)| format!("skipped: {reason}"))
+}
+
+fn tagged_file_refusal(
+    path: &Path,
+    size_bytes: u64,
+    modified: Option<DateTime<Utc>>,
+) -> Option<(String, ReasonKey)> {
+    let key = |name| ReasonKey::plain(name).with("path", path.display().to_string());
     if let Some(reason) = drive_root_refusal(path) {
-        return Some(format!("skipped: {reason}"));
+        return Some((reason, key("treemap.refusal.driveRoot")));
     }
     let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return Some(format!(
-            "skipped: `{}` is no longer there to move",
-            path.display()
+        return Some((
+            format!("`{}` is no longer there to move", path.display()),
+            key("treemap.refusal.missing"),
         ));
     };
     if !meta.file_type().is_file() {
-        return Some(format!(
-            "skipped: `{}` is no longer a plain file",
-            path.display()
+        return Some((
+            format!("`{}` is no longer a plain file", path.display()),
+            key("treemap.refusal.notPlainFile"),
         ));
     }
     let now = meta.modified().ok().map(DateTime::<Utc>::from);
     if meta.len() != size_bytes || now != modified {
-        return Some(format!(
-            "skipped: `{}` changed after it was tagged, so it may no longer be \
-             what you meant to remove",
-            path.display()
+        return Some((
+            format!(
+                "`{}` changed after it was tagged, so it may no longer be what you meant to remove",
+                path.display()
+            ),
+            key("treemap.refusal.changed"),
         ));
     }
     None
