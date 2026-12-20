@@ -28,7 +28,7 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_FILES: usize = 2_000;
 const MAX_DIRECTORIES: usize = 2_000;
-const CSP: &str = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'; worker-src 'none'; sandbox allow-scripts allow-same-origin";
+const CSP: &str = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'; worker-src 'self' blob:; sandbox allow-scripts allow-same-origin";
 
 /// Label shared by the asset protocol and desktop window.
 pub(crate) const LABEL: &str = "wallpaper";
