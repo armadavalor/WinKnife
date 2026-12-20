@@ -6,8 +6,15 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-20
+
 ### Added
 
+- **Live wallpaper** (off by default) — an animated desktop wallpaper behind the
+  icons, drawn once across all monitors. Ships with *Kızıl Yelken*, an original
+  scene whose colours follow the local time of day. Pauses for full-screen apps,
+  a locked session and (optionally) battery power. You can add your own
+  wallpaper folders; they run offline with no access to WinKnife.
 - **Taskbar style** — give the Windows taskbar a clear, solid, blurred or acrylic
   finish, with an optional style for maximized windows. WinKnife restores the
   Windows appearance when styling is disabled or the app exits.
@@ -17,6 +24,10 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 - **Display profiles** — apply built-in or saved per-display profiles and undo
   changes with one click. The tray offers profiles and quick brightness
   levels. Display capability cards show available hardware controls and DDC/CI details.
+
+### Changed
+- Reasons from the remaining tools (environment variables, file unlocker, hosts,
+  network, restore point, scheduled scan, disk map) are now translated (Turkish).
 
 ## [0.6.0] — 2026-11-02
 
