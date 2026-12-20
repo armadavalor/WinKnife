@@ -411,6 +411,9 @@ pub fn manage_state<R: tauri::Runtime>(
     // `Arc<Database>`, as every
     // `db:` parameter in `commands.rs` and every `try_state` in this file has to
     // spell it the same way.
+    app.manage(modules::taskbar_style::TaskbarStyle::build(
+        &database, dry_run,
+    ));
     app.manage(database);
     app.manage(Arc::clone(&timer));
     app.manage(Arc::new(modules::keep_awake::build(app, dry_run)));
@@ -531,6 +534,8 @@ fn application_commands<R: tauri::Runtime>(
         commands::keep_awake_start,
         commands::keep_awake_stop,
         commands::keep_awake_status,
+        commands::taskbar_style_get,
+        commands::taskbar_style_set,
         commands::monitor_brightness_list,
         commands::monitor_brightness_set,
         commands::monitor_contrast_set,
@@ -694,14 +699,15 @@ pub fn run() {
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|handle, event| {
-            #[cfg(windows)]
             if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(taskbar) = handle.try_state::<modules::taskbar_style::TaskbarStyle>() {
+                    taskbar.shutdown();
+                }
+                #[cfg(windows)]
                 if let Some(engine) = handle.try_state::<modules::wallpaper::desktop::Engine>() {
                     engine.stop(handle);
                 }
             }
-            #[cfg(not(windows))]
-            let _ = (handle, event);
         }),
         Err(err) => tracing::error!(error = %err, "error while running tauri application"),
     }

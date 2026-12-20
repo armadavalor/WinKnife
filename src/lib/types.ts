@@ -1626,3 +1626,19 @@ export interface WallpaperConfiguration {
   preferences: WallpaperPreferences;
   packages: WallpaperPackage[];
 }
+
+export type TaskbarMode = "normal" | "clear" | "opaque" | "blur" | "acrylic";
+
+export interface TaskbarSettings {
+  enabled: boolean;
+  mode: TaskbarMode;
+  rgba: [number, number, number, number];
+  maximizedMode: TaskbarMode | null;
+}
+
+export interface TaskbarStatus {
+  settings: TaskbarSettings;
+  support: "unsupported" | "supported" | "limited";
+  conflict: boolean;
+  applyFailed: boolean;
+}

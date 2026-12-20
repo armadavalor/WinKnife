@@ -39,6 +39,7 @@ pub(crate) mod repair;
 pub(crate) mod restart_manager;
 pub(crate) mod restore_point;
 pub(crate) mod signature;
+pub(crate) mod taskbar;
 pub(crate) mod tasks;
 pub(crate) mod volume;
 #[cfg(windows)]

@@ -70,6 +70,7 @@ use crate::modules::scheduled_scan::{
     self, AutoQuarantine, ScheduledReport, ScheduledScanSettings, ScheduledScanState, SkipReason,
 };
 use crate::modules::shutdown_timer::{ScheduleMode, ShutdownTimer, TimerStatus};
+use crate::modules::taskbar_style::{TaskbarSettings, TaskbarStatus, TaskbarStyle};
 use crate::modules::wallpaper;
 use crate::modules::{context_menu, startup, treemap, tweaks};
 use crate::modules::{empty_folders, uninstaller};
@@ -2141,15 +2142,25 @@ pub fn update_check_open(db: State<'_, Arc<Database>>) -> Result<(), ApiError> {
 #[tauri::command]
 pub async fn update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), ApiError> {
     guarded_async("update_install", async move {
-        use tauri::Emitter;
+        use tauri::{Emitter, Manager};
         use tauri_plugin_updater::UpdaterExt;
 
         if !crate::core::platform::real_os_effects_armed() {
             return Err(CoreError::Network("updates are disabled in this process".into()).into());
         }
         let fail = |err: tauri_plugin_updater::Error| CoreError::Network(err.to_string());
+        let before_exit = app.clone();
+        let paused = Arc::new(AtomicBool::new(false));
+        let installer_paused = Arc::clone(&paused);
         let update = app
-            .updater()
+            .updater_builder()
+            .on_before_exit(move || {
+                if let Some(taskbar) = before_exit.try_state::<TaskbarStyle>() {
+                    taskbar.pause_for_installer();
+                    installer_paused.store(true, Ordering::Relaxed);
+                }
+            })
+            .build()
             .map_err(fail)?
             .check()
             .await
@@ -2158,7 +2169,7 @@ pub async fn update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), ApiErro
 
         let mut done: u64 = 0;
         let events = app.clone();
-        update
+        let result = update
             .download_and_install(
                 move |chunk, total| {
                     done += chunk as u64;
@@ -2169,8 +2180,13 @@ pub async fn update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), ApiErro
                 },
                 || {},
             )
-            .await
-            .map_err(fail)?;
+            .await;
+        if result.is_err() && paused.load(Ordering::Relaxed) {
+            if let Some(taskbar) = app.try_state::<TaskbarStyle>() {
+                taskbar.resume_after_installer_failure();
+            }
+        }
+        result.map_err(fail)?;
         Ok(())
     })
     .await
@@ -3693,6 +3709,22 @@ pub async fn keep_awake_stop(
 #[tauri::command(async)]
 pub fn keep_awake_status(engine: State<'_, Arc<KeepAwake>>) -> Result<KeepAwakeStatus, ApiError> {
     guarded("keep_awake_status", || Ok(engine.status()))
+}
+
+/// Current taskbar style preferences and desktop support.
+#[tauri::command(async)]
+pub fn taskbar_style_get(service: State<'_, TaskbarStyle>) -> Result<TaskbarStatus, ApiError> {
+    guarded("taskbar_style_get", || Ok(service.status()))
+}
+
+/// Persist and apply a taskbar style preference.
+#[tauri::command(async)]
+pub fn taskbar_style_set(
+    options: TaskbarSettings,
+    service: State<'_, TaskbarStyle>,
+    db: State<'_, Arc<Database>>,
+) -> Result<TaskbarStatus, ApiError> {
+    guarded("taskbar_style_set", || Ok(service.save(&db, options)?))
 }
 
 fn brightness_error(error: impl std::fmt::Display) -> ApiError {

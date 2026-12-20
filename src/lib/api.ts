@@ -69,6 +69,8 @@ import type {
   UpdateProgress,
   UpdateState,
   KeepAwakeStatus,
+  TaskbarSettings,
+  TaskbarStatus,
   MonitorBrightnessRow,
   MonitorCapabilities,
   BrightnessBatch,
@@ -1022,4 +1024,14 @@ export function wallpaperImport(source: string): Promise<WallpaperConfiguration>
 
 export function wallpaperUnlist(id: string): Promise<WallpaperConfiguration> {
   return invoke<WallpaperConfiguration>("wallpaper_unlist", { id });
+}
+
+/** Current taskbar style preferences and desktop support. */
+export function taskbarStyleGet(): Promise<TaskbarStatus> {
+  return invoke<TaskbarStatus>("taskbar_style_get");
+}
+
+/** Save and apply taskbar style preferences. */
+export function taskbarStyleSet(options: TaskbarSettings): Promise<TaskbarStatus> {
+  return invoke<TaskbarStatus>("taskbar_style_set", { options });
 }
