@@ -2993,6 +2993,24 @@ The Network screen (C14) already listed listening ports and connections with PID
 - Added EN/TR `reasonKey` text for archiver advice, context-menu entries and treemap tagged files. Context-menu owner and signature explanations use nested `who`/`why` keys; English `reason` stays the fallback.
 - Archiver and context-menu pages render reasons through `tReason`; the existing treemap "Tagged" label moved to `treemap.taggedLabel` without changing its text. The Rust dictionary coverage test includes the new modules. Archive outcomes, tagged refusals and error text remain unchanged.
 
+
+## 2026-12-20 — Taskbar style
+
+Added a default-off System tool with English and Turkish controls for five
+taskbar styles, a shared tint and opacity, and an optional style when a visible
+application window is maximized. SQLite stores the preferences. The tray keeps
+the worker active, and disabling the tool or quitting restores Explorer's style
+on the primary and secondary taskbars. The Windows update installer also
+restores the style before it takes over. Windows 11 22H2 and later show a
+compatibility notice. The page also warns when TranslucentTB is running.
+
+The worker waits for foreground and shell notifications with a 500 ms
+fallback for silent resets and maximize changes. At idle, this is approximately
+two wakeups per second while enabled, each with a taskbar enumeration and at
+most one additional enumeration for the maximized-window check. The disabled
+tool has no worker. CPU usage and the visual effects on Windows 10 and Windows 11
+were not measured in this session.
+
 ## 2026-12-20 — Monitor brightness
 
 - Added native DDC/CI and WMI brightness controls with per-display and shared sliders, display-change refresh and EN/TR text. Drag writes are coalesced per display. Ambiguous mirrored DDC/CI targets are listed with controls disabled.

@@ -1606,3 +1606,20 @@ export interface UpdateState {
   prompted: boolean;
   notice: UpdateNotice | null;
 }
+
+
+export type TaskbarMode = "normal" | "clear" | "opaque" | "blur" | "acrylic";
+
+export interface TaskbarSettings {
+  enabled: boolean;
+  mode: TaskbarMode;
+  rgba: [number, number, number, number];
+  maximizedMode: TaskbarMode | null;
+}
+
+export interface TaskbarStatus {
+  settings: TaskbarSettings;
+  support: "unsupported" | "supported" | "limited";
+  conflict: boolean;
+  applyFailed: boolean;
+}
