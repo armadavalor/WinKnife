@@ -90,6 +90,8 @@ import type {
   RelaunchOutcome,
   AppsList,
   SignerInfo,
+  WallpaperConfiguration,
+  WallpaperPreferences,
 } from "$lib/types";
 import { isApiError } from "$lib/types";
 
@@ -1008,6 +1010,21 @@ export function appsOpenSettings(): Promise<void> {
   return invoke<void>("apps_open_settings");
 }
 
+export function wallpaperGet(): Promise<WallpaperConfiguration> {
+  return invoke<WallpaperConfiguration>("wallpaper_get");
+}
+
+export function wallpaperSave(preferences: WallpaperPreferences): Promise<WallpaperConfiguration> {
+  return invoke<WallpaperConfiguration>("wallpaper_save", { preferences });
+}
+
+export function wallpaperImport(source: string): Promise<WallpaperConfiguration> {
+  return invoke<WallpaperConfiguration>("wallpaper_import", { source });
+}
+
+export function wallpaperUnlist(id: string): Promise<WallpaperConfiguration> {
+  return invoke<WallpaperConfiguration>("wallpaper_unlist", { id });
+}
 
 /** Current taskbar style preferences and desktop support. */
 export function taskbarStyleGet(): Promise<TaskbarStatus> {

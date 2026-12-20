@@ -42,6 +42,8 @@ pub(crate) mod signature;
 pub(crate) mod taskbar;
 pub(crate) mod tasks;
 pub(crate) mod volume;
+#[cfg(windows)]
+pub(crate) mod wallpaper;
 
 use std::sync::Arc;
 

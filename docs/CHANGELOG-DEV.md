@@ -2993,6 +2993,22 @@ The Network screen (C14) already listed listening ports and connections with PID
 - Added EN/TR `reasonKey` text for archiver advice, context-menu entries and treemap tagged files. Context-menu owner and signature explanations use nested `who`/`why` keys; English `reason` stays the fallback.
 - Archiver and context-menu pages render reasons through `tReason`; the existing treemap "Tagged" label moved to `treemap.taggedLabel` without changing its text. The Rust dictionary coverage test includes the new modules. Archive outcomes, tagged refusals and error text remain unchanged.
 
+## 2026-12-20 — Live wallpaper
+
+- Added an opt-in Windows live wallpaper with the bundled Kızıl Yelken pilot, local folder imports and persisted package, FPS and battery preferences.
+- The dedicated offline WebView uses Explorer's desktop layer, physical monitor positions and pause signals for foreground applications, session lock, display power and battery.
+- Removing an imported package unlists it and retains its copied folder. WinKnife has no app autostart setting to reuse.
+
+## 2026-12-20 — Live wallpaper hardening
+
+Fixed Windows bindings, Tauri command dispatch inference, and database state
+access. Package imports validate open file and directory handles, enforce byte
+and entry quotas, publish a staged copy atomically, and quarantine failed
+imports. Asset reads are bounded. WebView2 retries navigation, rebuilds after
+process failure, and filters frame navigation. Application IPC is restricted to
+the main webview at runtime. AppManifest permissions and Windows WebView2
+network and recovery measurements are deferred.
+
 
 ## 2026-12-20 — Taskbar style
 
