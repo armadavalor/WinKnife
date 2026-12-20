@@ -10,7 +10,7 @@
 
   import { restorePointCreate, restorePointOpenSettings, restorePointStatus } from "$lib/api";
   import PageHeader from "$lib/components/PageHeader.svelte";
-  import { t, tModuleDescription, tModuleName } from "$lib/i18n";
+  import { t, tReason, tModuleDescription, tModuleName } from "$lib/i18n";
   import { moduleStore } from "$lib/stores/modules.svelte";
   import { isApiError, type CreateOutcome, type RestorePointStatus } from "$lib/types";
 
@@ -108,7 +108,7 @@
     </span>
     {#if status}
       <p class="text-sm font-medium">{t(`restorePoint.protection.${status.protection}`)}</p>
-      <p class="text-xs leading-relaxed text-ink-muted">{status.reason}</p>
+      <p class="text-xs leading-relaxed text-ink-muted">{tReason(status)}</p>
     {:else}
       <p class="text-sm text-ink-faint">{t("restorePoint.statusLoading")}</p>
     {/if}

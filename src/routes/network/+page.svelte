@@ -11,7 +11,7 @@
   import ListToolbar from "$lib/components/ListToolbar.svelte";
   import LoadingNote from "$lib/components/LoadingNote.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
-  import { t, tModuleDescription, tModuleName } from "$lib/i18n";
+  import { t, tReason, tModuleDescription, tModuleName } from "$lib/i18n";
   import { matchesFilter } from "$lib/listTools";
   import { moduleStore } from "$lib/stores/modules.svelte";
   import { isApiError, type PortRow } from "$lib/types";
@@ -183,7 +183,7 @@
                   <summary class="cursor-pointer text-xs text-ink-faint hover:text-ink">
                     {t("network.why")}
                   </summary>
-                  <p class="mt-1 text-xs leading-relaxed text-ink-muted">{row.reason}</p>
+                  <p class="mt-1 text-xs leading-relaxed text-ink-muted">{tReason(row)}</p>
                 </details>
               </div>
               <div class="flex shrink-0 flex-col gap-1">

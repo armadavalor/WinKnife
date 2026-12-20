@@ -2503,6 +2503,12 @@ mod tests {
             include_str!("archiver.rs"),
             include_str!("context_menu.rs"),
             include_str!("treemap.rs"),
+            include_str!("env_vars.rs"),
+            include_str!("file_unlocker.rs"),
+            include_str!("hosts.rs"),
+            include_str!("network.rs"),
+            include_str!("restore_point.rs"),
+            include_str!("../../../src/routes/scheduled-scan/+page.svelte"),
         ];
         let mut emitted: Vec<String> = sources
             .iter()
@@ -2517,11 +2523,23 @@ mod tests {
                     || lit.starts_with("archiver.")
                     || lit.starts_with("contextMenu.")
                     || lit.starts_with("treemap.")
+                    || lit.starts_with("envVars.reason.")
+                    || lit.starts_with("unlocker.skipped.")
+                    || lit.starts_with("unlocker.holds")
+                    || *lit == "unlocker.rowReason"
+                    || lit.starts_with("hosts.reason.")
+                    || lit.starts_with("network.reason.")
+                    || lit.starts_with("restorePoint.reason.")
+                    || lit.starts_with("scheduledScan.autoSkipped.")
             })
             .filter(|lit| !lit.ends_with('.') && *lit != "duplicates.ignoredFolderGroups" && *lit != "tweaks.{}.reason")
             .map(str::to_owned)
             .collect();
         emitted.extend(crate::modules::tweaks::CATALOG.iter().map(|tweak| format!("tweaks.{}.reason", tweak.id)));
+        emitted.extend(
+            ["window", "console", "service", "explorer", "critical", "unknown", "system", "self"]
+                .map(|code| format!("unlocker.reason.{code}")),
+        );
         for pack in rules::load_dir(&repo_rules_dir(), &stock_env()).expect("load") {
             for rule in &pack.spec.rules {
                 let key = rule.reason_key.as_deref();

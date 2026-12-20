@@ -613,6 +613,8 @@ export interface TreeChild {
 export interface TaggedRefusal {
   path: string;
   reason: string;
+  reasonKey?: string;
+  reasonParams?: Record<string, ReasonParam>;
 }
 
 /** The tag list turned into a stored scan `execute` can act on (C13). */
@@ -1093,6 +1095,7 @@ export interface RestorePointStatus {
   protection: Protection;
   /** Why the status is what it is, in words. */
   reason: string;
+  reasonKey?: string;
   defaultDescription: string;
   maxDescriptionChars: number;
 }
@@ -1116,7 +1119,7 @@ export type HostsLineKind =
   | { kind: "blank" }
   | { kind: "comment"; disabled: boolean }
   | { kind: "entry"; ip: string; hostnames: string[]; comment: string | null }
-  | { kind: "invalid"; reason: string };
+  | { kind: "invalid"; reason: string; reasonKey?: string; reasonParams?: Record<string, ReasonParam> };
 
 /** One parsed line; `number` is 1-based. */
 export interface HostsLine {
@@ -1146,6 +1149,8 @@ export interface HostsDocument {
 export interface HostsProblem {
   line: number | null;
   reason: string;
+  reasonKey?: string;
+  reasonParams?: Record<string, ReasonParam>;
 }
 
 /** One diff row; `gap` stands for unchanged lines left out. */
@@ -1383,6 +1388,8 @@ export interface LockRow {
   reason_code: string;
   /** Human-readable reason, English, built in Rust. */
   reason: string;
+  reasonKey?: string;
+  reasonParams?: Record<string, ReasonParam>;
   /** The first few held files (only when attributed). */
   held_files: string[];
   held_count: number;
@@ -1394,6 +1401,7 @@ export interface LockRow {
 export interface SkippedPath {
   path: string;
   reason: string;
+  reasonKey?: string;
 }
 
 /** Result of `unlocker_query`. */
@@ -1472,6 +1480,8 @@ export interface PortRow {
   processName: string;
   exePath: string | null;
   reason: string;
+  reasonKey?: string;
+  reasonParams?: Record<string, ReasonParam>;
 }
 
 /* -------------------------------------------------------------------------
@@ -1492,6 +1502,8 @@ export type EnvFlagKind = "empty" | "duplicate" | "missing" | "unresolved";
 export interface EnvEntryFlag {
   kind: EnvFlagKind;
   reason: string;
+  reasonKey?: string;
+  reasonParams?: Record<string, ReasonParam>;
 }
 
 /** One `;`-separated entry of a list value such as PATH. */
@@ -1509,6 +1521,7 @@ export interface EnvVar {
   scope: EnvScope;
   editable: boolean;
   readOnlyReason: string | null;
+  readOnlyReasonKey?: string;
   isList: boolean;
   entries: EnvPathEntry[];
 }

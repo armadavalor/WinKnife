@@ -16,7 +16,7 @@
 //! "one or more of these files" — 5 000 sessions would be slow and the names
 //! would not fit on screen anyway.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -26,6 +26,8 @@ use crate::core::platform::{
     close_policy, AppKind, CloseOutcome, LockInfo, RestartManager, RmError, UniqueProcess,
 };
 use crate::core::scanner::{walk_with, CancellationToken, WalkOptions};
+
+use crate::core::types::{ReasonKey, ReasonParam};
 
 /// Files taken from inside picked folders, at most.
 pub const FOLDER_FILE_CAP: usize = 5_000;
@@ -70,6 +72,8 @@ pub struct SkippedPath {
     pub path: String,
     /// Human-readable reason.
     pub reason: String,
+    #[serde(rename = "reasonKey")]
+    pub reason_key: &'static str,
 }
 
 /// The files a query covers, after folders were expanded.
@@ -94,13 +98,14 @@ pub fn expand_targets(paths: &[PathBuf], cap: usize) -> Targets {
 
     for path in paths {
         let Ok(metadata) = std::fs::symlink_metadata(path) else {
-            targets.skipped.push(skipped(path, "It is not there any more."));
+            targets.skipped.push(skipped(path, "It is not there any more.", "unlocker.skipped.missing"));
             continue;
         };
         if metadata.file_type().is_symlink() {
             targets.skipped.push(skipped(
                 path,
                 "It is a link to somewhere else; WinKnife does not follow links. Pick the target instead.",
+                "unlocker.skipped.link",
             ));
             continue;
         }
@@ -135,10 +140,11 @@ pub fn expand_targets(paths: &[PathBuf], cap: usize) -> Targets {
     targets
 }
 
-fn skipped(path: &Path, reason: &str) -> SkippedPath {
+fn skipped(path: &Path, reason: &str, reason_key: &'static str) -> SkippedPath {
     SkippedPath {
         path: path.display().to_string(),
         reason: reason.to_owned(),
+        reason_key,
     }
 }
 
@@ -164,6 +170,10 @@ pub struct LockRow {
     pub reason_code: String,
     /// Human-readable reason: what it holds and what can be done.
     pub reason: String,
+    #[serde(rename = "reasonKey")]
+    pub reason_key: String,
+    #[serde(rename = "reasonParams")]
+    pub reason_params: BTreeMap<String, ReasonParam>,
     /// The first held files (per-file attribution only).
     pub held_files: Vec<String>,
     /// How many of the files it holds (per-file attribution only).
@@ -251,6 +261,14 @@ fn row(rm: &dyn RestartManager, info: LockInfo, files: &[PathBuf], attributed: b
     } else {
         "Holds one or more of these files.".to_owned()
     };
+    let holds_key = if attributed {
+        ReasonKey::plain("unlocker.holdsSome").with("count", files.len() as i64)
+    } else {
+        ReasonKey::plain("unlocker.holdsUnattributed")
+    };
+    let key = ReasonKey::plain("unlocker.rowReason")
+        .with("holds", holds_key)
+        .with("policy", ReasonKey::plain(format!("unlocker.reason.{}", policy.code())));
     LockRow {
         pid: info.process.pid,
         start_time: info.process.start_time.to_string(),
@@ -261,6 +279,8 @@ fn row(rm: &dyn RestartManager, info: LockInfo, files: &[PathBuf], attributed: b
         can_close: policy.is_closable(),
         reason_code: policy.code().to_owned(),
         reason: format!("{holds} {}", policy.reason()),
+        reason_key: key.key,
+        reason_params: key.params,
         held_files: files
             .iter()
             .take(HELD_FILES_SHOWN)

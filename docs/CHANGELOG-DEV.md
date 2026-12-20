@@ -3015,6 +3015,11 @@ were not measured in this session.
 
 - Added native DDC/CI and WMI brightness controls with per-display and shared sliders, display-change refresh and EN/TR text. Drag writes are coalesced per display. Ambiguous mirrored DDC/CI targets are listed with controls disabled.
 
+## 2026-12-20 — K-037: remaining module reasons
+
+- Added EN/TR reason keys and typed parameters for environment variable flags, file unlocker rows, hosts validation, network rows, System Protection status, and disk map tag refusals. Kept the human-readable English fallback.
+- Extended reason-key coverage to the remaining modules, including the scheduled scan skip reasons already translated through their stable codes.
+
 ## 2026-12-20 — Monitor brightness, round 2
 
 Added DDC/CI contrast, relative brightness sync with a fixed drag baseline, and

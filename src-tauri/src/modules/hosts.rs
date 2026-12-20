@@ -10,6 +10,7 @@
 
 use std::fs;
 use std::io::Write;
+use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +25,8 @@ use crate::core::platform::{
     content_hash, failure_from_exit_code, HelperRun, HostsFence, HostsWriter, EXIT_CHANGED,
     EXIT_INVALID, EXIT_VERIFY_FAILED, EXIT_WRITTEN, FLUSH_DNS_COMMAND,
 };
+
+use crate::core::types::{ReasonKey, ReasonParam};
 
 /// Larger than any real hosts file; a guard against pasting a disk image.
 pub const MAX_HOSTS_BYTES: usize = 16 * 1024 * 1024;
@@ -62,6 +65,10 @@ pub enum LineKind {
     Invalid {
         /// One sentence.
         reason: String,
+        #[serde(rename = "reasonKey")]
+        reason_key: String,
+        #[serde(rename = "reasonParams", skip_serializing_if = "BTreeMap::is_empty")]
+        reason_params: BTreeMap<String, ReasonParam>,
     },
 }
 
@@ -77,20 +84,31 @@ pub struct HostsLine {
     pub kind: LineKind,
 }
 
-fn parse_entry(body: &str) -> std::result::Result<(String, Vec<String>), String> {
+type EntryError = (String, ReasonKey);
+
+fn parse_entry(body: &str) -> std::result::Result<(String, Vec<String>), EntryError> {
     let mut fields = body.split_whitespace();
     let ip = fields.next().unwrap_or_default();
     // `fe80::1%4`: the zone index is not part of the address.
     let address = ip.split('%').next().unwrap_or_default();
     if address.parse::<IpAddr>().is_err() {
-        return Err(format!("`{ip}` is not an IP address"));
+        return Err((
+            format!("`{ip}` is not an IP address"),
+            ReasonKey::plain("hosts.reason.invalidIp").with("ip", ip),
+        ));
     }
     let hostnames: Vec<String> = fields.map(str::to_owned).collect();
     if hostnames.is_empty() {
-        return Err("no host name after the address".to_owned());
+        return Err((
+            "no host name after the address".to_owned(),
+            ReasonKey::plain("hosts.reason.missingName"),
+        ));
     }
     if let Some(bad) = hostnames.iter().find(|name| !is_hostname(name)) {
-        return Err(format!("`{bad}` is not a valid host name"));
+        return Err((
+            format!("`{bad}` is not a valid host name"),
+            ReasonKey::plain("hosts.reason.invalidName").with("name", bad.as_str()),
+        ));
     }
     Ok((ip.to_owned(), hostnames))
 }
@@ -111,6 +129,8 @@ pub fn parse_line(text: &str) -> LineKind {
     if text.chars().any(|c| c.is_ascii_control() && c != '\t') {
         return LineKind::Invalid {
             reason: "the line holds a control character".to_owned(),
+            reason_key: "hosts.reason.controlCharacter".to_owned(),
+            reason_params: BTreeMap::new(),
         };
     }
     if let Some(rest) = trimmed.strip_prefix('#') {
@@ -130,7 +150,11 @@ pub fn parse_line(text: &str) -> LineKind {
             hostnames,
             comment,
         },
-        Err(reason) => LineKind::Invalid { reason },
+        Err((reason, key)) => LineKind::Invalid {
+            reason,
+            reason_key: key.key,
+            reason_params: key.params,
+        },
     }
 }
 
@@ -159,6 +183,9 @@ pub struct Problem {
     pub line: Option<usize>,
     /// One sentence.
     pub reason: String,
+    pub reason_key: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub reason_params: BTreeMap<String, ReasonParam>,
 }
 
 /// Every reason `text` may not be written. Empty means it may.
@@ -167,20 +194,32 @@ pub fn validate(text: &str) -> Vec<Problem> {
         return vec![Problem {
             line: None,
             reason: "the hosts file cannot be empty".to_owned(),
+            reason_key: "hosts.reason.empty".to_owned(),
+            reason_params: BTreeMap::new(),
         }];
     }
     if text.len() > MAX_HOSTS_BYTES {
+        let limit = MAX_HOSTS_BYTES >> 20;
+        let key = ReasonKey::plain("hosts.reason.tooLarge").with("limit", limit as i64);
         return vec![Problem {
             line: None,
-            reason: format!("the text is larger than {} MiB", MAX_HOSTS_BYTES >> 20),
+            reason: format!("the text is larger than {limit} MiB"),
+            reason_key: key.key,
+            reason_params: key.params,
         }];
     }
     parse(text)
         .into_iter()
         .filter_map(|line| match line.kind {
-            LineKind::Invalid { reason } => Some(Problem {
+            LineKind::Invalid {
+                reason,
+                reason_key,
+                reason_params,
+            } => Some(Problem {
                 line: Some(line.number),
                 reason,
+                reason_key,
+                reason_params,
             }),
             _ => None,
         })

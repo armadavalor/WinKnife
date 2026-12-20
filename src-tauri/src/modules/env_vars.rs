@@ -6,6 +6,7 @@
 //! Undo puts back exactly what was there, `REG_SZ` vs `REG_EXPAND_SZ` included.
 //! System variables live in `HKLM` and are only ever read.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -20,6 +21,7 @@ use crate::core::platform::{
     broadcast_environment_change, EnvResolver, Hive, RegValue, Registry, REG_TYPE_EXPAND_SZ,
     REG_TYPE_SZ,
 };
+use crate::core::types::{ReasonKey, ReasonParam};
 use crate::modules::hosts::{diff, DiffLine};
 
 /// Prefix of this module's rows in `tweak_undo`.
@@ -76,6 +78,20 @@ pub struct EntryFlag {
     pub kind: FlagKind,
     /// Why, in plain words.
     pub reason: String,
+    pub reason_key: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub reason_params: BTreeMap<String, ReasonParam>,
+}
+
+impl EntryFlag {
+    fn new(kind: FlagKind, reason: String, key: ReasonKey) -> Self {
+        Self {
+            kind,
+            reason,
+            reason_key: key.key,
+            reason_params: key.params,
+        }
+    }
 }
 
 /// One entry of a `;` list.
@@ -106,6 +122,8 @@ pub struct EnvVar {
     pub editable: bool,
     /// Why not, when it may not.
     pub read_only_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only_reason_key: Option<&'static str>,
     /// Holds `;`-separated entries.
     pub is_list: bool,
     /// The entries, when `is_list`.
@@ -222,20 +240,23 @@ pub fn entries_of(
             let mut flags = Vec::new();
             let mut expanded = None;
             if text.trim().is_empty() {
-                flags.push(EntryFlag {
-                    kind: FlagKind::Empty,
-                    reason: "empty entry; Windows skips it".to_owned(),
-                });
+                flags.push(EntryFlag::new(
+                    FlagKind::Empty,
+                    "empty entry; Windows skips it".to_owned(),
+                    ReasonKey::plain("envVars.reason.empty"),
+                ));
                 return PathEntry { text, expanded, flags };
             }
             let resolved = if expand_vars {
                 match expand(&text, env) {
                     Expansion::Expanded(path) => Some(path),
                     Expansion::Missing(var) => {
-                        flags.push(EntryFlag {
-                            kind: FlagKind::Unresolved,
-                            reason: format!("%{var}% is not set, so this entry points nowhere"),
-                        });
+                        flags.push(EntryFlag::new(
+                            FlagKind::Unresolved,
+                            format!("%{var}% is not set, so this entry points nowhere"),
+                            ReasonKey::plain("envVars.reason.unresolved")
+                                .with("var", var),
+                        ));
                         None
                     }
                 }
@@ -249,18 +270,21 @@ pub fn entries_of(
                 let key = place_key(path);
                 // A duplicate is already flagged; its place was checked as the earlier entry.
                 if let Some(index) = seen.iter().position(|earlier| *earlier == key) {
-                    flags.push(EntryFlag {
-                        kind: FlagKind::Duplicate,
-                        reason: format!("same place as entry {}; this one adds nothing", index + 1),
-                    });
+                    flags.push(EntryFlag::new(
+                        FlagKind::Duplicate,
+                        format!("same place as entry {}; this one adds nothing", index + 1),
+                        ReasonKey::plain("envVars.reason.duplicate")
+                            .with("index", (index + 1) as i64),
+                    ));
                     return PathEntry { text, expanded, flags };
                 }
                 seen.push(key);
                 if looks_like_path(&text) && !exists(Path::new(path.trim())) {
-                    flags.push(EntryFlag {
-                        kind: FlagKind::Missing,
-                        reason: format!("`{}` does not exist", path.trim()),
-                    });
+                    flags.push(EntryFlag::new(
+                        FlagKind::Missing,
+                        format!("`{}` does not exist", path.trim()),
+                        ReasonKey::plain("envVars.reason.missing").with("path", path.trim()),
+                    ));
                 }
             }
             PathEntry { text, expanded, flags }
@@ -400,15 +424,21 @@ impl EnvVarService {
             .filter(|value| !value.name.is_empty())
             .map(|raw| {
                 let text = text_of(&raw);
-                let read_only_reason = match (scope, &text) {
-                    (Scope::System, _) => Some(
-                        "system variable: changing it needs admin, so WinKnife only reads it"
-                            .to_owned(),
+                let (read_only_reason, read_only_reason_key) = match (scope, &text) {
+                    (Scope::System, _) => (
+                        Some(
+                            "system variable: changing it needs admin, so WinKnife only reads it"
+                                .to_owned(),
+                        ),
+                        Some("envVars.reason.system"),
                     ),
-                    (Scope::User, None) => Some(
-                        "not a text value (REG_SZ / REG_EXPAND_SZ); left as it is".to_owned(),
+                    (Scope::User, None) => (
+                        Some(
+                            "not a text value (REG_SZ / REG_EXPAND_SZ); left as it is".to_owned(),
+                        ),
+                        Some("envVars.reason.nonText"),
                     ),
-                    (Scope::User, Some(_)) => None,
+                    (Scope::User, Some(_)) => (None, None),
                 };
                 let EnvValue { value, expand } = text.unwrap_or(EnvValue {
                     value: String::new(),
@@ -427,6 +457,7 @@ impl EnvVarService {
                     scope,
                     editable: read_only_reason.is_none(),
                     read_only_reason,
+                    read_only_reason_key,
                     is_list,
                     entries,
                 }

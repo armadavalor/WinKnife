@@ -78,6 +78,7 @@ pub struct RestorePointStatus {
     pub protection: Protection,
     /// Why WinKnife thinks so, in one sentence.
     pub reason: String,
+    pub reason_key: &'static str,
     /// What an empty description becomes.
     pub default_description: String,
     /// The longest description Windows keeps.
@@ -96,31 +97,36 @@ fn read_dword(registry: &dyn Registry, subkey: &str, name: &str) -> Option<u32> 
 /// Read-only check of System Protection. Never errors: an unreadable registry
 /// is [`Protection::Unknown`].
 pub fn protection_status(registry: &dyn Registry) -> RestorePointStatus {
-    let (protection, reason) = if read_dword(registry, POLICY_KEY, POLICY_DISABLE_VALUE) == Some(1)
-    {
+    let disabled_by_policy = read_dword(registry, POLICY_KEY, POLICY_DISABLE_VALUE) == Some(1);
+    let (protection, reason, reason_key) = if disabled_by_policy {
         (
             Protection::Off,
             "A policy on this computer turns System Restore off.",
+            "restorePoint.reason.policyOff",
         )
     } else {
         match read_dword(registry, SETTINGS_KEY, SETTINGS_INTERVAL_VALUE) {
             Some(0) => (
                 Protection::Off,
                 "Windows reports System Protection as turned off for every drive.",
+                "restorePoint.reason.off",
             ),
             Some(_) => (
                 Protection::On,
                 "Windows reports System Protection as turned on.",
+                "restorePoint.reason.on",
             ),
             None => (
                 Protection::Unknown,
                 "Windows does not say whether System Protection is on; creating a point will tell.",
+                "restorePoint.reason.unknown",
             ),
         }
     };
     RestorePointStatus {
         protection,
         reason: reason.to_owned(),
+        reason_key,
         default_description: DEFAULT_DESCRIPTION.to_owned(),
         max_description_chars: MAX_DESCRIPTION_CHARS,
     }

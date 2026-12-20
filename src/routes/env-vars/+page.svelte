@@ -13,7 +13,7 @@
   import EmptyState from "$lib/components/EmptyState.svelte";
   import LoadingNote from "$lib/components/LoadingNote.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
-  import { t, tModuleDescription, tModuleName } from "$lib/i18n";
+  import { t, tReason, tModuleDescription, tModuleName } from "$lib/i18n";
   import { moduleStore } from "$lib/stores/modules.svelte";
   import {
     isApiError,
@@ -204,7 +204,7 @@
           <span class="select-text break-all font-mono text-[0.7rem] text-ink-faint">→ {entry.expanded}</span>
         {/if}
         {#each entry.flags as flag (flag.kind)}
-          <p class="text-[0.7rem] text-risk-warning">{t(`envVars.flag.${flag.kind}`)}: {flag.reason}</p>
+          <p class="text-[0.7rem] text-risk-warning">{t(`envVars.flag.${flag.kind}`)}: {tReason(flag)}</p>
         {/each}
       </li>
     {/each}
@@ -226,7 +226,7 @@
         {/if}
       </p>
       {#if v.readOnlyReason}
-        <p class="mt-1 text-xs text-ink-muted">{v.readOnlyReason}</p>
+        <p class="mt-1 text-xs text-ink-muted">{tReason({ reason: v.readOnlyReason, reasonKey: v.readOnlyReasonKey })}</p>
       {/if}
       {#if v.isList}
         <details class="mt-1.5" open={flagged > 0}>
@@ -372,7 +372,7 @@
                   >
                 </div>
                 {#each row.flags as flag (flag.kind)}
-                  <p class="text-[0.7rem] text-risk-warning">{t(`envVars.flag.${flag.kind}`)}: {flag.reason}</p>
+                  <p class="text-[0.7rem] text-risk-warning">{t(`envVars.flag.${flag.kind}`)}: {tReason(flag)}</p>
                 {/each}
               </li>
             {/each}
