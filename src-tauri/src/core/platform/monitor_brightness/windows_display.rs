@@ -17,9 +17,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DBT_DEVNODES_CHANGED, WM_DEVICECHANGE, WM_DISPLAYCHANGE, WM_NCDESTROY,
 };
 
-use super::{BrightnessRange, Monitor};
+use super::{BrightnessRange, Control, Monitor, MonitorCapabilities, TargetValue};
 
-const BRIGHTNESS_VCP: u8 = 0x10;
+impl Control {
+    fn vcp(self) -> u8 {
+        match self {
+            Self::Brightness => 0x10,
+            Self::Contrast => 0x12,
+        }
+    }
+}
 
 struct PhysicalMonitors(Vec<PHYSICAL_MONITOR>);
 
@@ -37,7 +44,10 @@ impl PhysicalMonitors {
 
     fn single(&self) -> Option<HANDLE> {
         match self.0.as_slice() {
-            [monitor] => Some(monitor.hPhysicalMonitor),
+            [monitor] => {
+                let handle = monitor.hPhysicalMonitor;
+                (!handle.is_invalid()).then_some(handle)
+            }
             _ => None,
         }
     }
@@ -180,11 +190,16 @@ fn displays() -> Result<Vec<Display>, String> {
     }
     .ok()
     .map_err(|error| error.to_string())?;
-    let mut targets: Vec<_> = match active_paths() {
-        Ok(paths) => paths.into_iter().filter_map(target).collect(),
+    let (mut targets, complete) = match active_paths() {
+        Ok(paths) => {
+            let count = paths.len();
+            let targets: Vec<_> = paths.into_iter().filter_map(target).collect();
+            let complete = count == targets.len();
+            (targets, complete)
+        }
         Err(error) => {
             tracing::debug!(%error, "could not read display topology");
-            Vec::new()
+            (Vec::new(), false)
         }
     };
     let mut displays = Vec::new();
@@ -223,19 +238,29 @@ fn displays() -> Result<Vec<Display>, String> {
                 target: None,
                 unambiguous: false,
             }),
-            [display] => display.unambiguous = true,
+            [display] => display.unambiguous = complete,
             // Mirrored targets share one HMONITOR. DXVA2 does not expose a
             // device path for each handle, so their order cannot identify them.
             _ => {}
         }
     }
+    let mut counts = std::collections::HashMap::new();
+    for display in &displays {
+        *counts.entry(display.id.clone()).or_insert(0) += 1;
+    }
+    for (index, display) in displays.iter_mut().enumerate() {
+        if counts[&display.id] > 1 {
+            display.unambiguous = false;
+            display.id = format!("ambiguous-display-{index}");
+        }
+    }
     Ok(displays)
 }
 
-fn ddc_range(handle: HANDLE) -> windows::core::Result<BrightnessRange> {
+fn ddc_range(handle: HANDLE, control: Control) -> windows::core::Result<BrightnessRange> {
     let (mut current, mut max) = (0, 0);
     if unsafe {
-        GetVCPFeatureAndVCPFeatureReply(handle, BRIGHTNESS_VCP, None, &mut current, Some(&mut max))
+        GetVCPFeatureAndVCPFeatureReply(handle, control.vcp(), None, &mut current, Some(&mut max))
     } == 0
     {
         return Err(last_error("GetVCPFeatureAndVCPFeatureReply"));
@@ -254,68 +279,212 @@ fn ddc_handle(physical: &PhysicalMonitors) -> Result<HANDLE, String> {
         .ok_or_else(|| "no unique DDC/CI handle for this display".into())
 }
 
+fn read_ddc(handle: HANDLE, control: Control) -> Result<BrightnessRange, String> {
+    ddc_range(handle, control).map_err(|error| error.to_string())
+}
+
+fn known_target(display: &Display) -> Result<&Target, String> {
+    display
+        .target
+        .as_ref()
+        .filter(|target| !target.path.is_empty() && display.unambiguous)
+        .ok_or_else(|| "display has no unambiguous hardware identity".into())
+}
+
 pub(super) fn monitors() -> Result<Vec<Monitor>, String> {
     Ok(displays()?
         .into_iter()
         .map(|display| {
-            let target = display.target.as_ref();
-            let internal = target.is_some_and(|target| target.internal);
-            let range = match target {
-                Some(target) if !target.path.is_empty() && internal => {
-                    wmi::range(&target.path).map_err(|error| error.to_string())
+            let internal = display
+                .target
+                .as_ref()
+                .is_some_and(|target| target.internal);
+            let (range, contrast) = match known_target(&display) {
+                Ok(target) if target.internal => (wmi::range(&target.path).ok(), None),
+                Ok(_) => {
+                    let physical = PhysicalMonitors::open(display.handle);
+                    match physical.as_ref().ok().and_then(PhysicalMonitors::single) {
+                        Some(handle) => (
+                            ddc_range(handle, Control::Brightness).ok(),
+                            ddc_range(handle, Control::Contrast).ok(),
+                        ),
+                        None => (None, None),
+                    }
                 }
-                Some(target) if !target.path.is_empty() && display.unambiguous => {
-                    PhysicalMonitors::open(display.handle)
-                        .map_err(|error| error.to_string())
-                        .and_then(|physical| {
-                            ddc_range(ddc_handle(&physical)?).map_err(|error| error.to_string())
-                        })
-                }
-                _ => Err("display has no unambiguous hardware identity".into()),
-            }
-            .map_err(|error| tracing::debug!(%error, "monitor brightness unavailable"))
-            .ok();
+                Err(_) => (None, None),
+            };
             Monitor {
                 id: display.id,
+                connection_known: display.target.is_some(),
                 name: display.target.and_then(|target| target.name),
                 internal,
                 range,
+                contrast,
             }
         })
         .collect())
 }
 
-pub(super) fn set_percent(id: &str, percent: u8) -> Result<u8, String> {
-    // Resolve against current topology and acquire fresh handles on every write.
-    let display = displays()?
+fn resolve(id: &str) -> Result<Display, String> {
+    displays()?
         .into_iter()
         .find(|display| display.id == id)
-        .ok_or_else(|| "display is no longer connected".to_owned())?;
-    let target = display
-        .target
-        .filter(|target| !target.path.is_empty())
-        .ok_or_else(|| "display has no hardware identity".to_owned())?;
+        .ok_or_else(|| "display is no longer connected".into())
+}
+
+pub(super) fn write(id: &str, control: Control, requested: TargetValue) -> Result<u8, String> {
+    // Resolve against current topology and acquire fresh handles on every write.
+    let display = resolve(id)?;
+    let target = known_target(&display)?;
     if target.internal {
-        wmi::set(&target.path, percent).map_err(|error| error.to_string())?;
-        return Ok(percent);
-    }
-    if !display.unambiguous {
-        return Err("display has no unique DDC/CI target".into());
+        if matches!(control, Control::Contrast) {
+            return Err("internal displays do not expose DDC/CI contrast".into());
+        }
+        return verified_write(
+            id,
+            control,
+            || wmi::prepare(&target.path, requested),
+            |value| wmi::set(&target.path, value as u8).map_err(|error| error.to_string()),
+            || wmi::range(&target.path).map_err(|error| error.to_string()),
+        );
     }
     let physical = PhysicalMonitors::open(display.handle).map_err(|error| error.to_string())?;
     let handle = ddc_handle(&physical)?;
-    let range = ddc_range(handle).map_err(|error| error.to_string())?;
-    let value = range.value(percent);
-    let applied = BrightnessRange {
-        current: value,
-        ..range
+    verified_write(
+        id,
+        control,
+        || {
+            let before = read_ddc(handle, control)?;
+            Ok((before, before.target(requested)?))
+        },
+        |value| {
+            if unsafe { SetVCPFeature(handle, control.vcp(), value) } == 0 {
+                return Err(last_error("SetVCPFeature").to_string());
+            }
+            Ok(())
+        },
+        || read_ddc(handle, control),
+    )
+}
+
+fn verified_write(
+    id: &str,
+    control: Control,
+    prepare: impl FnOnce() -> Result<(BrightnessRange, u32), String>,
+    write: impl FnOnce(u32) -> Result<(), String>,
+    read: impl FnOnce() -> Result<BrightnessRange, String>,
+) -> Result<u8, String> {
+    let (before, value) = prepare()?;
+    tracing::debug!(
+        id,
+        ?control,
+        previous_raw = before.current,
+        value,
+        "display write"
+    );
+    let result = write(value);
+    // A failing setter may still have changed the hardware.
+    let after = read();
+    result?;
+    let after = after?;
+    if after.current != value {
+        return Err(format!(
+            "display readback mismatch: previous {}, requested {value}, read {}",
+            before.current, after.current
+        ));
     }
-    .percent()
-    .ok_or_else(|| "display returned an invalid brightness range".to_owned())?;
-    if unsafe { SetVCPFeature(handle, BRIGHTNESS_VCP, value) } == 0 {
-        return Err(last_error("SetVCPFeature").to_string());
+    after
+        .percent()
+        .ok_or_else(|| "display returned an invalid range".into())
+}
+
+pub(super) fn capabilities(id: &str) -> Result<MonitorCapabilities, String> {
+    let display = resolve(id)?;
+    if known_target(&display)?.internal {
+        return Err("internal displays do not expose DDC/CI capabilities".into());
     }
-    Ok(applied)
+    let physical = PhysicalMonitors::open(display.handle).map_err(|error| error.to_string())?;
+    let handle = ddc_handle(&physical)?;
+    let mut length = 0;
+    if unsafe { GetCapabilitiesStringLength(handle, &mut length) } == 0 {
+        return Err(last_error("GetCapabilitiesStringLength").to_string());
+    }
+    if !(1..=65_536).contains(&length) {
+        return Err("display returned an invalid capabilities length".into());
+    }
+    let mut buffer = vec![0_u8; length as usize];
+    if unsafe { CapabilitiesRequestAndCapabilitiesReply(handle, &mut buffer) } == 0 {
+        return Err(last_error("CapabilitiesRequestAndCapabilitiesReply").to_string());
+    }
+    let end = buffer
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(buffer.len());
+    let text = String::from_utf8_lossy(&buffer[..end]);
+    Ok(parse_capabilities(&text))
+}
+
+fn parse_capabilities(text: &str) -> MonitorCapabilities {
+    fn section<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+        let rest = text.split_once(key)?.1;
+        let mut depth = 1;
+        for (index, byte) in rest.bytes().enumerate() {
+            match byte {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                return Some(&rest[..index]);
+            }
+        }
+        None
+    }
+
+    let text = text.to_ascii_lowercase();
+    let mccs_version = section(&text, "mccs_ver(")
+        .and_then(|version| version.trim().split_once('.'))
+        .and_then(|(major, minor)| {
+            Some(format!(
+                "{}.{}",
+                major.parse::<u8>().ok()?,
+                minor.parse::<u8>().ok()?
+            ))
+        });
+    let mut vcp_codes = Vec::new();
+    let mut depth = 0;
+    let mut token = String::new();
+    for ch in section(&text, "vcp(")
+        .unwrap_or_default()
+        .chars()
+        .chain([' '])
+    {
+        if depth == 0 {
+            if ch.is_ascii_hexdigit() {
+                token.push(ch);
+            } else {
+                if token.len() == 2 {
+                    let code = token.to_ascii_uppercase();
+                    if !vcp_codes.contains(&code) {
+                        vcp_codes.push(code);
+                        if vcp_codes.len() == 16 {
+                            break;
+                        }
+                    }
+                }
+                token.clear();
+            }
+        }
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    MonitorCapabilities {
+        mccs_version,
+        vcp_codes,
+    }
 }
 
 /// Install a callback on the window's UI thread for display topology changes.
@@ -354,4 +523,68 @@ pub(crate) fn watch_displays(
         return Err(last_error("SetWindowSubclass"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use super::*;
+
+    #[test]
+    fn hardware_write_reads_before_and_after_and_rejects_mismatch() {
+        let calls = RefCell::new(Vec::new());
+        let raw = Cell::new(41);
+        let result = verified_write(
+            "display",
+            Control::Contrast,
+            || {
+                calls.borrow_mut().push("read");
+                let before = BrightnessRange {
+                    min: 0,
+                    current: raw.get(),
+                    max: 100,
+                };
+                Ok((before, before.target(TargetValue::Percent(50))?))
+            },
+            |value| {
+                calls.borrow_mut().push("write");
+                assert_eq!(value, 50);
+                raw.set(48);
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("read");
+                Ok(BrightnessRange {
+                    min: 0,
+                    current: raw.get(),
+                    max: 100,
+                })
+            },
+        );
+        assert!(result
+            .unwrap_err()
+            .contains("previous 41, requested 50, read 48"));
+        assert_eq!(*calls.borrow(), ["read", "write", "read"]);
+    }
+
+    #[test]
+    fn failed_pre_read_prevents_the_write() {
+        assert!(verified_write(
+            "display",
+            Control::Brightness,
+            || Err("unreadable".into()),
+            |_| panic!("write must follow a successful read"),
+            || panic!("readback must follow a write"),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn vcp_summary_ignores_values_nested_under_feature_codes() {
+        let details =
+            parse_capabilities("(prot(monitor) vcp(10 12 60(01 03) D6(01 04)) mccs_ver(2.2))");
+        assert_eq!(details.mccs_version.as_deref(), Some("2.2"));
+        assert_eq!(details.vcp_codes, ["10", "12", "60", "D6"]);
+    }
 }

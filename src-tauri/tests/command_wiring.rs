@@ -427,6 +427,34 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             command: "monitor_brightness_set",
             args: json!({ "id": "probe-missing-display", "percent": 50 }),
         },
+        Probe {
+            command: "monitor_contrast_set",
+            args: json!({ "id": "probe-missing-display", "percent": 50 }),
+        },
+        Probe {
+            command: "monitor_brightness_capabilities",
+            args: json!({ "id": "probe-missing-display" }),
+        },
+        Probe {
+            command: "monitor_brightness_profiles",
+            args: json!({}),
+        },
+        Probe {
+            command: "monitor_brightness_profile_save",
+            args: json!({ "name": "" }),
+        },
+        Probe {
+            command: "monitor_brightness_profile_apply",
+            args: json!({ "id": "probe-missing-profile" }),
+        },
+        Probe {
+            command: "monitor_brightness_profile_undo",
+            args: json!({}),
+        },
+        Probe {
+            command: "monitor_brightness_tray_locale",
+            args: json!({ "locale": "en" }),
+        },
         // Read-only: the backend answers with no adapters while disarmed.
         Probe {
             command: "dns_state",

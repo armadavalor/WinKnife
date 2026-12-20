@@ -43,6 +43,7 @@ use crate::core::events::{
 use crate::core::executor::{self, ExecEnvironment};
 use crate::core::history;
 use crate::core::module::{ModuleManifest, ModuleRegistry};
+use crate::core::platform::monitor_brightness::{Control, MonitorCapabilities};
 use crate::core::platform::{PowerAction, RecycleBin, SystemRegistry};
 use crate::core::quarantine::{
     PurgeReport, Quarantine, QuarantineBatch, QuarantineItem, QuarantineStats, RestoreOutcome,
@@ -59,7 +60,10 @@ use crate::modules::env_vars::{EnvChange, EnvListing, EnvPreview, EnvVarService}
 use crate::modules::hosts::{HostsBackup, HostsDocument, HostsPreview, HostsService, SaveOutcome};
 use crate::modules::keep_awake::{KeepAwake, KeepAwakeStatus};
 use crate::modules::legacy_panels::{LegacyPanelsService, PanelInfo};
-use crate::modules::monitor_brightness::{MonitorBrightnessRow, MonitorBrightnessService};
+use crate::modules::monitor_brightness::{
+    BrightnessBatch, BrightnessProfile, BrightnessProfiles, MonitorBrightnessRow,
+    MonitorBrightnessService,
+};
 use crate::modules::repair::{RepairOutcome, RepairService, RepairTool, RepairToolInfo};
 use crate::modules::restore_point::{CreateOutcome, RestorePointService, RestorePointStatus};
 use crate::modules::scheduled_scan::{
@@ -3723,12 +3727,130 @@ pub async fn monitor_brightness_set(
     guarded_async("monitor_brightness_set", async {
         let service = Arc::clone(&service);
         tauri::async_runtime::spawn_blocking(move || {
-            service.set(&id, percent).map_err(brightness_error)
+            service
+                .set(&id, Control::Brightness, percent)
+                .map_err(brightness_error)
         })
         .await
         .map_err(brightness_error)?
     })
     .await
+}
+
+/// Read optional DDC/CI capability details for one display.
+#[tauri::command]
+pub async fn monitor_brightness_capabilities(
+    id: String,
+    service: State<'_, Arc<MonitorBrightnessService>>,
+) -> Result<Option<MonitorCapabilities>, ApiError> {
+    guarded_async("monitor_brightness_capabilities", async {
+        let service = Arc::clone(&service);
+        tauri::async_runtime::spawn_blocking(move || service.capabilities(id))
+            .await
+            .map_err(brightness_error)
+    })
+    .await
+}
+
+/// Apply a user-selected contrast percentage to an external display.
+#[tauri::command]
+pub async fn monitor_contrast_set(
+    id: String,
+    percent: u8,
+    service: State<'_, Arc<MonitorBrightnessService>>,
+) -> Result<u8, ApiError> {
+    guarded_async("monitor_contrast_set", async {
+        let service = Arc::clone(&service);
+        tauri::async_runtime::spawn_blocking(move || {
+            service
+                .set(&id, Control::Contrast, percent)
+                .map_err(brightness_error)
+        })
+        .await
+        .map_err(brightness_error)?
+    })
+    .await
+}
+
+/// Read saved monitor profiles and undo availability.
+#[tauri::command]
+pub async fn monitor_brightness_profiles(
+    service: State<'_, Arc<MonitorBrightnessService>>,
+    db: State<'_, Arc<Database>>,
+) -> Result<BrightnessProfiles, ApiError> {
+    guarded_async("monitor_brightness_profiles", async {
+        let service = Arc::clone(&service);
+        let db = Arc::clone(&db);
+        tauri::async_runtime::spawn_blocking(move || {
+            service.profiles(&db).map_err(brightness_error)
+        })
+        .await
+        .map_err(brightness_error)?
+    })
+    .await
+}
+
+/// Save a named profile from the current hardware readings.
+#[tauri::command]
+pub async fn monitor_brightness_profile_save(
+    name: String,
+    service: State<'_, Arc<MonitorBrightnessService>>,
+    db: State<'_, Arc<Database>>,
+) -> Result<BrightnessProfile, ApiError> {
+    guarded_async("monitor_brightness_profile_save", async {
+        let service = Arc::clone(&service);
+        let db = Arc::clone(&db);
+        tauri::async_runtime::spawn_blocking(move || {
+            service.save(&db, &name).map_err(brightness_error)
+        })
+        .await
+        .map_err(brightness_error)?
+    })
+    .await
+}
+
+/// Snapshot current controls and apply a profile to matching displays.
+#[tauri::command]
+pub async fn monitor_brightness_profile_apply(
+    id: String,
+    service: State<'_, Arc<MonitorBrightnessService>>,
+    db: State<'_, Arc<Database>>,
+) -> Result<BrightnessBatch, ApiError> {
+    guarded_async("monitor_brightness_profile_apply", async {
+        let service = Arc::clone(&service);
+        let db = Arc::clone(&db);
+        tauri::async_runtime::spawn_blocking(move || {
+            service.apply(&db, &id).map_err(brightness_error)
+        })
+        .await
+        .map_err(brightness_error)?
+    })
+    .await
+}
+
+/// Restore the raw values captured before the last profile application.
+#[tauri::command]
+pub async fn monitor_brightness_profile_undo(
+    service: State<'_, Arc<MonitorBrightnessService>>,
+) -> Result<BrightnessBatch, ApiError> {
+    guarded_async("monitor_brightness_profile_undo", async {
+        let service = Arc::clone(&service);
+        tauri::async_runtime::spawn_blocking(move || service.undo().map_err(brightness_error))
+            .await
+            .map_err(brightness_error)?
+    })
+    .await
+}
+
+/// Keep the native brightness menu in the selected interface language.
+#[tauri::command]
+pub fn monitor_brightness_tray_locale<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    locale: String,
+) -> Result<(), ApiError> {
+    guarded("monitor_brightness_tray_locale", || {
+        crate::tray::set_brightness_locale(&app, &locale).map_err(brightness_error)
+    })
 }
 
 /* -------------------------------------------------------------------------

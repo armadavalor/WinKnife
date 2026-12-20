@@ -1023,7 +1023,41 @@ export interface MonitorBrightnessRow {
   name: string;
   number: number;
   internal: boolean;
+  connectionKnown: boolean;
+  ddcResponded: boolean;
   percent: number | null;
+  contrastPercent: number | null;
+  brightnessRange: MonitorControlRange | null;
+  contrastRange: MonitorControlRange | null;
+}
+
+export interface MonitorControlRange {
+  min: number;
+  current: number;
+  max: number;
+}
+
+export interface MonitorCapabilities {
+  mccsVersion: string | null;
+  vcpCodes: string[];
+}
+
+export interface BrightnessProfile {
+  id: string;
+  name: string;
+  displays: Record<string, { brightness: number | null; contrast: number | null }>;
+}
+
+export interface BrightnessProfiles {
+  profiles: BrightnessProfile[];
+  canUndo: boolean;
+}
+
+export interface BrightnessBatch {
+  applied: number;
+  skipped: number;
+  failed: number;
+  canUndo: boolean;
 }
 
 /** What happens when a timer reaches zero. */

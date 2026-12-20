@@ -8,6 +8,11 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 
 ### Added
 - **Monitor brightness** — adjust supported displays individually or together.
+  Group adjustments can preserve brightness differences. External displays with
+  readable DDC/CI contrast have a contrast slider.
+- **Display profiles** — apply built-in or saved per-display profiles and undo
+  changes with one click. The tray offers profiles and quick brightness
+  levels. Display capability cards show available hardware controls and DDC/CI details.
 
 ## [0.6.0] — 2026-11-02
 

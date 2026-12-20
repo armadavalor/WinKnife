@@ -3012,3 +3012,16 @@ network and recovery measurements are deferred.
 ## 2026-12-20 — Monitor brightness
 
 - Added native DDC/CI and WMI brightness controls with per-display and shared sliders, display-change refresh and EN/TR text. Drag writes are coalesced per display. Ambiguous mirrored DDC/CI targets are listed with controls disabled.
+
+## 2026-12-20 — Monitor brightness, round 2
+
+Added DDC/CI contrast, relative brightness sync with a fixed drag baseline, and
+saved monitor profiles in the module settings store. Profile undo restores raw
+values from the pre-apply snapshot. Windows writes resolve a unique display and
+read back each change. Capability cards fetch optional MCCS and VCP details on
+open with a session cache and a two-second response deadline.
+
+The existing native tray menu gets a Brightness submenu with built-in and saved profiles,
+quick levels, and undo. It reuses the tray icon and main window. Game uses a 50%
+contrast baseline on supported external displays. Reading and Night adjust
+brightness.

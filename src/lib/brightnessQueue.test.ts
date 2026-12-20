@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brightnessWriteDelay, createBrightnessQueue } from "./brightnessQueue.ts";
+import { brightnessWriteDelay, createBrightnessQueue, hasMonitorContrast, relativeBrightness } from "./brightnessQueue.ts";
 
 test("brightness starts at most once per 100 ms for a display", () => {
   assert.equal(brightnessWriteDelay(0, -Infinity, false, true), 0);
@@ -28,4 +28,37 @@ test("independent displays start together and the last drag value survives a slo
   finishFirst();
   assert.equal(await last, 75);
   assert.deepEqual(calls, [["left", 10], ["right", 50], ["left", 75]]);
+});
+
+test("relative brightness keeps offsets and restores a clipped display when the delta returns", () => {
+  const baseline = [80, 45, 10];
+  assert.deepEqual(relativeBrightness(baseline, 35), [100, 80, 45]);
+  assert.deepEqual(relativeBrightness(baseline, 10), [90, 55, 20]);
+  assert.deepEqual(relativeBrightness(baseline, -30), [50, 15, 0]);
+  assert.deepEqual(relativeBrightness(baseline, 0), baseline);
+  assert.deepEqual(relativeBrightness([20, 85], 15, 10, 90), [35, 90]);
+});
+
+test("contrast stays hidden when DDC contrast is unreadable or the panel is internal", () => {
+  assert.equal(hasMonitorContrast({ internal: false, contrastPercent: null }), false);
+  assert.equal(hasMonitorContrast({ internal: true, contrastPercent: 50 }), false);
+  assert.equal(hasMonitorContrast({ internal: false, contrastPercent: 0 }), true);
+});
+
+test("profiles can wait for both the in-flight and final queued value", async () => {
+  let finishFirst = () => {};
+  const calls: number[] = [];
+  const queue = createBrightnessQueue((_id, percent) => {
+    calls.push(percent);
+    if (percent === 10) {
+      return new Promise((resolve) => { finishFirst = () => resolve(percent); });
+    }
+    return Promise.resolve(percent);
+  });
+  queue("display", 10, () => {});
+  queue("display", 25, () => {});
+  const idle = queue.whenIdle();
+  finishFirst();
+  await idle;
+  assert.deepEqual(calls, [10, 25]);
 });

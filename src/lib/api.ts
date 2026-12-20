@@ -70,6 +70,10 @@ import type {
   UpdateState,
   KeepAwakeStatus,
   MonitorBrightnessRow,
+  MonitorCapabilities,
+  BrightnessBatch,
+  BrightnessProfile,
+  BrightnessProfiles,
   ShutdownTick,
   StartupScanResult,
   StartupSource,
@@ -804,6 +808,34 @@ export function listMonitorBrightness(): Promise<MonitorBrightnessRow[]> {
 /** Apply a user-selected percentage. */
 export function setMonitorBrightness(id: string, percent: number): Promise<number> {
   return invoke<number>("monitor_brightness_set", { id, percent });
+}
+
+export function setMonitorContrast(id: string, percent: number): Promise<number> {
+  return invoke<number>("monitor_contrast_set", { id, percent });
+}
+
+export function getMonitorCapabilities(id: string): Promise<MonitorCapabilities | null> {
+  return invoke<MonitorCapabilities | null>("monitor_brightness_capabilities", { id });
+}
+
+export function listBrightnessProfiles(): Promise<BrightnessProfiles> {
+  return invoke<BrightnessProfiles>("monitor_brightness_profiles");
+}
+
+export function saveBrightnessProfile(name: string): Promise<BrightnessProfile> {
+  return invoke<BrightnessProfile>("monitor_brightness_profile_save", { name });
+}
+
+export function applyBrightnessProfile(id: string): Promise<BrightnessBatch> {
+  return invoke<BrightnessBatch>("monitor_brightness_profile_apply", { id });
+}
+
+export function undoBrightnessProfile(): Promise<BrightnessBatch> {
+  return invoke<BrightnessBatch>("monitor_brightness_profile_undo");
+}
+
+export function setBrightnessTrayLocale(locale: string): Promise<void> {
+  return invoke<void>("monitor_brightness_tray_locale", { locale });
 }
 
 /** Subscribe to Windows display topology changes. */
