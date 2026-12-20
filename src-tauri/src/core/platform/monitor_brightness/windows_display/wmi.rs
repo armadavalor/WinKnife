@@ -1,19 +1,25 @@
 //! Native WMI brightness for active built-in panels, matched by PnP instance.
 
 use windows::core::{w, Error, Result, BSTR, PCWSTR};
-use windows::Win32::Foundation::{E_FAIL, RPC_E_CHANGED_MODE};
+use windows::Win32::Foundation::{E_FAIL, RPC_E_CHANGED_MODE, S_FALSE};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoTaskMemFree, CoUninitialize,
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
     RPC_C_IMP_LEVEL_IMPERSONATE,
 };
-use windows::Win32::System::Variant::{VariantToStringAlloc, VARIANT};
+use windows::Win32::System::Ole::{
+    SafeArrayGetDim, SafeArrayGetElement, SafeArrayGetElemsize, SafeArrayGetLBound,
+    SafeArrayGetUBound,
+};
+use windows::Win32::System::Variant::{
+    VariantClear, VariantToStringAlloc, VARIANT, VT_ARRAY, VT_UI1,
+};
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
     WBEM_FLAG_RETURN_IMMEDIATELY,
 };
 
-use super::BrightnessRange;
+use super::{BrightnessRange, TargetValue};
 
 struct Com(bool);
 
@@ -64,9 +70,17 @@ fn services() -> Result<IWbemServices> {
     }
 }
 
-fn get(object: &IWbemClassObject, name: PCWSTR) -> Result<VARIANT> {
-    let mut value = VARIANT::default();
-    unsafe { object.Get(name, 0, &mut value, None, None)? };
+struct WmiValue(VARIANT);
+
+impl Drop for WmiValue {
+    fn drop(&mut self) {
+        let _ = unsafe { VariantClear(&mut self.0) };
+    }
+}
+
+fn get(object: &IWbemClassObject, name: PCWSTR) -> Result<WmiValue> {
+    let mut value = WmiValue(VARIANT::default());
+    unsafe { object.Get(name, 0, &mut value.0, None, None)? };
     Ok(value)
 }
 
@@ -74,7 +88,7 @@ fn get_string(object: &IWbemClassObject, name: PCWSTR) -> Result<String> {
     let value = get(object, name)?;
     // VariantToStringAlloc returns a NUL-terminated COM task allocation.
     unsafe {
-        let text = VariantToStringAlloc(&value)?;
+        let text = VariantToStringAlloc(&value.0)?;
         let result = text.to_string();
         CoTaskMemFree(Some(text.0.cast()));
         Ok(result?)
@@ -108,21 +122,56 @@ fn active_panel(service: &IWbemServices, path: &str, query: &str) -> Result<IWbe
             None,
         )?
     };
+    let mut matched = None;
     loop {
         let mut row = [None];
         let mut returned = 0;
-        unsafe { rows.Next(2000, &mut row, &mut returned).ok()? };
+        let status = unsafe { rows.Next(2000, &mut row, &mut returned) };
+        status.ok()?;
+        if returned == 0 && status == S_FALSE {
+            return matched.ok_or_else(|| Error::new(E_FAIL, "active WMI panel unavailable"));
+        }
         let object = row[0]
             .take()
-            .ok_or_else(|| Error::new(E_FAIL, "active WMI panel unavailable"))?;
+            .ok_or_else(|| Error::new(E_FAIL, "could not confirm WMI panel identity"))?;
         let name = get_string(&object, w!("InstanceName"))?;
         if matches_instance(&instance, &name) {
-            return Ok(object);
+            if matched.is_some() {
+                return Err(Error::new(E_FAIL, "active WMI panel identity is ambiguous"));
+            }
+            matched = Some(object);
         }
     }
 }
 
-pub(super) fn range(path: &str) -> Result<BrightnessRange> {
+fn levels(panel: &IWbemClassObject) -> Option<Vec<u32>> {
+    let value = get(panel, w!("Level")).ok()?;
+    // Level is a CIM uint8 array. Keep its owner alive through each access.
+    unsafe {
+        let data = &*value.0.Anonymous.Anonymous;
+        if data.vt.0 != VT_ARRAY.0 | VT_UI1.0 {
+            return None;
+        }
+        let array = data.Anonymous.parray;
+        if array.is_null() || SafeArrayGetDim(array) != 1 || SafeArrayGetElemsize(array) != 1 {
+            return None;
+        }
+        let lower = SafeArrayGetLBound(array, 1).ok()?;
+        let upper = SafeArrayGetUBound(array, 1).ok()?;
+        if !(0..=100).contains(&upper.checked_sub(lower)?) {
+            return None;
+        }
+        (lower..=upper)
+            .map(|index| {
+                let mut level = 0_u8;
+                SafeArrayGetElement(array, &index, (&raw mut level).cast()).ok()?;
+                (level <= 100).then_some(u32::from(level))
+            })
+            .collect()
+    }
+}
+
+fn read_panel(path: &str) -> Result<(BrightnessRange, Vec<u32>)> {
     let _com = Com::init()?;
     let service = services()?;
     let panel = active_panel(
@@ -130,12 +179,36 @@ pub(super) fn range(path: &str) -> Result<BrightnessRange> {
         path,
         "SELECT * FROM WmiMonitorBrightness WHERE Active = TRUE",
     )?;
-    let current = u32::try_from(&get(&panel, w!("CurrentBrightness"))?)?;
-    Ok(BrightnessRange {
-        min: 0,
+    let current = u32::try_from(&get(&panel, w!("CurrentBrightness"))?.0)?;
+    let mut levels = levels(&panel).unwrap_or_default();
+    levels.sort_unstable();
+    let range = BrightnessRange {
+        min: levels.first().copied().unwrap_or(0),
         current,
-        max: 100,
-    })
+        max: levels.last().copied().unwrap_or(100),
+    };
+    Ok((range, levels))
+}
+
+pub(super) fn range(path: &str) -> Result<BrightnessRange> {
+    read_panel(path).map(|(range, _)| range)
+}
+
+pub(super) fn prepare(
+    path: &str,
+    target: TargetValue,
+) -> std::result::Result<(BrightnessRange, u32), String> {
+    let (range, levels) = read_panel(path).map_err(|error| error.to_string())?;
+    let value = range.target(target)?;
+    let value = if matches!(target, TargetValue::Percent(_)) {
+        levels
+            .into_iter()
+            .min_by_key(|level| value.abs_diff(*level))
+            .unwrap_or(value)
+    } else {
+        value
+    };
+    Ok((range, value))
 }
 
 pub(super) fn set(path: &str, percent: u8) -> Result<()> {
@@ -181,7 +254,7 @@ pub(super) fn set(path: &str, percent: u8) -> Result<()> {
     }
     let result =
         output.ok_or_else(|| Error::new(E_FAIL, "brightness method returned no result"))?;
-    let code = u32::try_from(&get(&result, w!("ReturnValue"))?)?;
+    let code = u32::try_from(&get(&result, w!("ReturnValue"))?.0)?;
     if code != 0 {
         return Err(Error::new(
             E_FAIL,
