@@ -411,6 +411,9 @@ pub fn manage_state<R: tauri::Runtime>(
     // `Arc<Database>`, as every
     // `db:` parameter in `commands.rs` and every `try_state` in this file has to
     // spell it the same way.
+    app.manage(modules::taskbar_style::TaskbarStyle::build(
+        &database, dry_run,
+    ));
     app.manage(database);
     app.manage(Arc::clone(&timer));
     app.manage(Arc::new(modules::keep_awake::build(app, dry_run)));
@@ -507,6 +510,8 @@ pub fn invoke_handler<R: tauri::Runtime>(
         commands::keep_awake_start,
         commands::keep_awake_stop,
         commands::keep_awake_status,
+        commands::taskbar_style_get,
+        commands::taskbar_style_set,
         commands::unlocker_query,
         commands::unlocker_request_close,
         commands::elevation_status,
@@ -618,8 +623,15 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(invoke_handler())
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(taskbar) = app.try_state::<modules::taskbar_style::TaskbarStyle>() {
+                    taskbar.shutdown();
+                }
+            }
+        });
 }
 
 /// Drive the timer once a second: emit a tick, fire warnings, refresh the tray.

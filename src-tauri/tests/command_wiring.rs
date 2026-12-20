@@ -477,6 +477,14 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             command: "keep_awake_stop",
             args: json!({}),
         },
+        Probe {
+            command: "taskbar_style_get",
+            args: json!({}),
+        },
+        Probe {
+            command: "taskbar_style_set",
+            args: json!({ "options": { "enabled": true, "mode": "acrylic" } }),
+        },
         // Read-only: asks the Restart Manager about an empty temp folder.
         Probe {
             command: "unlocker_query",

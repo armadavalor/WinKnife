@@ -69,6 +69,8 @@ import type {
   UpdateProgress,
   UpdateState,
   KeepAwakeStatus,
+  TaskbarSettings,
+  TaskbarStatus,
   ShutdownTick,
   StartupScanResult,
   StartupSource,
@@ -955,4 +957,15 @@ export function appsSigner(id: string): Promise<SignerInfo> {
 /** Opens Settings > Apps & features. WinKnife never uninstalls. */
 export function appsOpenSettings(): Promise<void> {
   return invoke<void>("apps_open_settings");
+}
+
+
+/** Current taskbar style preferences and desktop support. */
+export function taskbarStyleGet(): Promise<TaskbarStatus> {
+  return invoke<TaskbarStatus>("taskbar_style_get");
+}
+
+/** Save and apply taskbar style preferences. */
+export function taskbarStyleSet(options: TaskbarSettings): Promise<TaskbarStatus> {
+  return invoke<TaskbarStatus>("taskbar_style_set", { options });
 }

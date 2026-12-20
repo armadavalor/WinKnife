@@ -6,6 +6,12 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Taskbar style** — give the Windows taskbar a clear, solid, blurred or acrylic
+  finish, with an optional style for maximized windows. WinKnife restores the
+  Windows appearance when styling is disabled or the app exits.
+
 ## [0.6.0] — 2026-11-02
 
 ### Added
