@@ -69,6 +69,7 @@ import type {
   UpdateProgress,
   UpdateState,
   KeepAwakeStatus,
+  MonitorBrightnessRow,
   ShutdownTick,
   StartupScanResult,
   StartupSource,
@@ -146,6 +147,7 @@ export const EVENTS = {
   shutdownTick: "shutdown:tick",
   launchNavigate: "launch:navigate",
   keepAwakeChanged: "keep-awake:changed",
+  monitorBrightnessChanged: "monitor-brightness:changed",
   repairOutput: "repair:output",
   updateProgress: "update:progress",
 } as const;
@@ -790,6 +792,21 @@ export function keepAwakeStop(): Promise<KeepAwakeStatus> {
 /** Current keep-awake state. */
 export function keepAwakeStatus(): Promise<KeepAwakeStatus> {
   return invoke<KeepAwakeStatus>("keep_awake_status");
+}
+
+/** Read connected displays and their hardware brightness. */
+export function listMonitorBrightness(): Promise<MonitorBrightnessRow[]> {
+  return invoke<MonitorBrightnessRow[]>("monitor_brightness_list");
+}
+
+/** Apply a user-selected percentage. */
+export function setMonitorBrightness(id: string, percent: number): Promise<number> {
+  return invoke<number>("monitor_brightness_set", { id, percent });
+}
+
+/** Subscribe to Windows display topology changes. */
+export function onMonitorBrightnessChanged(handler: () => void): Promise<UnlistenFn> {
+  return subscribe(EVENTS.monitorBrightnessChanged, handler);
 }
 
 /* -------------------------------------------------------------------------

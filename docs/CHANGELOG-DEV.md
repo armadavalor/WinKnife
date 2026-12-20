@@ -2992,3 +2992,7 @@ The Network screen (C14) already listed listening ports and connections with PID
 
 - Added EN/TR `reasonKey` text for archiver advice, context-menu entries and treemap tagged files. Context-menu owner and signature explanations use nested `who`/`why` keys; English `reason` stays the fallback.
 - Archiver and context-menu pages render reasons through `tReason`; the existing treemap "Tagged" label moved to `treemap.taggedLabel` without changing its text. The Rust dictionary coverage test includes the new modules. Archive outcomes, tagged refusals and error text remain unchanged.
+
+## 2026-12-20 — Monitor brightness
+
+- Added native DDC/CI and WMI brightness controls with per-display and shared sliders, display-change refresh and EN/TR text. Drag writes are coalesced per display. Ambiguous mirrored DDC/CI targets are listed with controls disabled.

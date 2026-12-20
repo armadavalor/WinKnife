@@ -6,6 +6,9 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 
 ## [Unreleased]
 
+### Added
+- **Monitor brightness** — adjust supported displays individually or together.
+
 ## [0.6.0] — 2026-11-02
 
 ### Added

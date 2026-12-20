@@ -1017,6 +1017,15 @@ export interface KeepAwakeStatus {
   display: boolean;
 }
 
+/** A connected display. A null percentage means hardware control is unavailable. */
+export interface MonitorBrightnessRow {
+  id: string;
+  name: string;
+  number: number;
+  internal: boolean;
+  percent: number | null;
+}
+
 /** What happens when a timer reaches zero. */
 export type PowerAction = "shutdown" | "restart" | "sleep";
 
