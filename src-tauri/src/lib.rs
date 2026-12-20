@@ -416,7 +416,7 @@ pub fn manage_state<R: tauri::Runtime>(
     app.manage(Arc::new(modules::keep_awake::build(app, dry_run)));
     app.manage(Arc::new(
         modules::monitor_brightness::MonitorBrightnessService::new(
-            Box::new(core::platform::monitor_brightness::SystemMonitorBrightness),
+            Arc::new(core::platform::monitor_brightness::SystemMonitorBrightness),
             dry_run,
         ),
     ));
@@ -515,6 +515,13 @@ pub fn invoke_handler<R: tauri::Runtime>(
         commands::keep_awake_status,
         commands::monitor_brightness_list,
         commands::monitor_brightness_set,
+        commands::monitor_contrast_set,
+        commands::monitor_brightness_capabilities,
+        commands::monitor_brightness_profiles,
+        commands::monitor_brightness_profile_save,
+        commands::monitor_brightness_profile_apply,
+        commands::monitor_brightness_profile_undo,
+        commands::monitor_brightness_tray_locale,
         commands::unlocker_query,
         commands::unlocker_request_close,
         commands::elevation_status,
@@ -634,6 +641,9 @@ pub fn run() {
                         core::platform::monitor_brightness::watch_displays(
                         windows::Win32::Foundation::HWND(hwnd.0),
                         move || {
+                            if let Some(service) = handle.try_state::<Arc<modules::monitor_brightness::MonitorBrightnessService>>() {
+                                service.clear_capabilities();
+                            }
                             if let Err(error) = handle.emit("monitor-brightness:changed", ()) {
                                 tracing::debug!(%error, "could not notify UI of display change");
                             }
@@ -800,25 +810,110 @@ mod events {
 mod tray {
     use std::sync::Arc;
 
-    use tauri::menu::{Menu, MenuEvent, MenuItem};
+    use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
     use tauri::tray::{TrayIcon, TrayIconBuilder};
-    use tauri::{AppHandle, Manager};
+    use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-    use crate::core::settings;
+    use crate::core::{db::Database, settings};
+    use crate::modules::monitor_brightness::{tray_profiles, MonitorBrightnessService};
     use crate::modules::shutdown_timer::{format_remaining, ShutdownTimer};
 
     const TRAY_ID: &str = "winknife-tray";
     const ITEM_SHOW: &str = "show";
     const ITEM_CANCEL: &str = "cancel-timer";
     const ITEM_QUIT: &str = "quit";
+    const ITEM_BRIGHTNESS: &str = "brightness-open";
+    const ITEM_BRIGHTNESS_UNDO: &str = "brightness-undo";
+    const BRIGHTNESS_PREFIX: &str = "brightness-profile:";
 
-    /// Build the tray and its menu.
-    pub fn install(app: &AppHandle) -> tauri::Result<()> {
+    fn menu<R: Runtime>(app: &AppHandle<R>, turkish: bool) -> tauri::Result<Menu<R>> {
         let show = MenuItem::with_id(app, ITEM_SHOW, "Open WinKnife", true, None::<&str>)?;
         let cancel = MenuItem::with_id(app, ITEM_CANCEL, "Cancel timer", true, None::<&str>)?;
         let quit = MenuItem::with_id(app, ITEM_QUIT, "Quit", true, None::<&str>)?;
-        let menu = Menu::with_items(app, &[&show, &cancel, &quit])?;
+        let brightness = Submenu::new(app, if turkish { "Parlaklık" } else { "Brightness" }, true)?;
+        let controls = MenuItem::with_id(
+            app,
+            ITEM_BRIGHTNESS,
+            if turkish {
+                "Denetimleri aç"
+            } else {
+                "Open controls"
+            },
+            true,
+            None::<&str>,
+        )?;
+        brightness.append(&controls)?;
+        brightness.append(&PredefinedMenuItem::separator(app)?)?;
+        for (id, en, tr) in [
+            ("game", "Game", "Oyun"),
+            ("reading", "Reading", "Okuma"),
+            ("night", "Night", "Gece"),
+        ] {
+            let item = MenuItem::with_id(
+                app,
+                format!("{BRIGHTNESS_PREFIX}{id}"),
+                if turkish { tr } else { en },
+                true,
+                None::<&str>,
+            )?;
+            brightness.append(&item)?;
+        }
+        if let Some(db) = app.try_state::<Arc<Database>>() {
+            match tray_profiles(&db) {
+                Ok(profiles) => {
+                    for (id, name) in profiles {
+                        let item = MenuItem::with_id(
+                            app,
+                            format!("{BRIGHTNESS_PREFIX}{id}"),
+                            name.replace('&', "&&"),
+                            true,
+                            None::<&str>,
+                        )?;
+                        brightness.append(&item)?;
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "could not load tray display profiles"),
+            }
+        }
+        brightness.append(&PredefinedMenuItem::separator(app)?)?;
+        for id in ["25", "50", "75", "100"] {
+            let label = if turkish {
+                format!("%{id}")
+            } else {
+                format!("{id}%")
+            };
+            let item = MenuItem::with_id(
+                app,
+                format!("{BRIGHTNESS_PREFIX}{id}"),
+                label,
+                true,
+                None::<&str>,
+            )?;
+            brightness.append(&item)?;
+        }
+        let undo = MenuItem::with_id(
+            app,
+            ITEM_BRIGHTNESS_UNDO,
+            if turkish { "Geri al" } else { "Undo" },
+            true,
+            None::<&str>,
+        )?;
+        brightness.append(&undo)?;
+        Menu::with_items(app, &[&show, &cancel, &brightness, &quit])
+    }
 
+    pub(super) fn set_brightness_locale<R: Runtime>(
+        app: &AppHandle<R>,
+        locale: &str,
+    ) -> tauri::Result<()> {
+        if let Some(tray) = app.tray_by_id(TRAY_ID) {
+            tray.set_menu(Some(menu(app, locale == "tr")?))?;
+        }
+        Ok(())
+    }
+
+    /// Build the tray and its menu.
+    pub fn install(app: &AppHandle) -> tauri::Result<()> {
         TrayIconBuilder::with_id(TRAY_ID)
             .icon(
                 app.default_window_icon()
@@ -826,7 +921,7 @@ mod tray {
                     .ok_or_else(|| tauri::Error::UnknownPath)?,
             )
             .tooltip("WinKnife")
-            .menu(&menu)
+            .menu(&menu(app, false)?)
             .show_menu_on_left_click(true)
             .on_menu_event(handle_menu_event)
             .build(app)?;
@@ -842,9 +937,48 @@ mod tray {
                 }
             }
             ITEM_CANCEL => cancel_timer(app),
+            ITEM_BRIGHTNESS => {
+                if let Some(window) = app.get_webview_window("main") {
+                    crate::record_launch_route(
+                        app,
+                        &crate::LaunchArgs {
+                            module: Some("monitor-brightness".into()),
+                        },
+                    );
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                    let _ = app.emit(crate::LAUNCH_NAVIGATE, ());
+                }
+            }
+            ITEM_BRIGHTNESS_UNDO => change_brightness(app, None),
+            id if id.starts_with(BRIGHTNESS_PREFIX) => {
+                change_brightness(app, id.strip_prefix(BRIGHTNESS_PREFIX).map(str::to_owned));
+            }
             ITEM_QUIT => app.exit(0),
             other => tracing::debug!(item = other, "unhandled tray menu item"),
         }
+    }
+
+    fn change_brightness(app: &AppHandle, profile: Option<String>) {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let Some(service) = app.try_state::<Arc<MonitorBrightnessService>>() else {
+                return;
+            };
+            let result = if let Some(id) = profile {
+                let Some(db) = app.try_state::<Arc<Database>>() else {
+                    return;
+                };
+                service.apply(&db, &id)
+            } else {
+                service.undo()
+            };
+            if let Err(error) = result {
+                tracing::warn!(%error, "tray display request failed");
+            }
+            let _ = app.emit("monitor-brightness:changed", ());
+        });
     }
 
     /// How many times the tray retries clearing the persisted timer before it

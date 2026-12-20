@@ -13,7 +13,7 @@
 
   import { goto } from "$app/navigation";
 
-  import { onLaunchNavigate, takeLaunchRoute } from "$lib/api";
+  import { onLaunchNavigate, setBrightnessTrayLocale, takeLaunchRoute } from "$lib/api";
   import QuarantineDrawer from "$lib/components/QuarantineDrawer.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import { t } from "$lib/i18n";
@@ -40,6 +40,10 @@
 
   // Before the first render, so the shell never flashes in the wrong language.
   locale.init();
+
+  $effect(() => {
+    void setBrightnessTrayLocale(locale.current).catch(() => {});
+  });
 
   // Mounting is a one-shot, so it is not an effect: an effect subscribes to
   // whatever its body reads, and a store that reports its own progress would

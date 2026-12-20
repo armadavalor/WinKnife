@@ -5,7 +5,7 @@ mod windows_display;
 #[cfg(windows)]
 pub(crate) use windows_display::watch_displays;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize)]
 pub(crate) struct BrightnessRange {
     pub min: u32,
     pub current: u32,
@@ -16,12 +16,34 @@ pub(crate) struct Monitor {
     pub id: String,
     pub name: Option<String>,
     pub internal: bool,
+    pub connection_known: bool,
     pub range: Option<BrightnessRange>,
+    pub contrast: Option<BrightnessRange>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Control {
+    Brightness,
+    Contrast,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TargetValue {
+    Percent(u8),
+    Raw(u32),
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorCapabilities {
+    mccs_version: Option<String>,
+    vcp_codes: Vec<String>,
 }
 
 pub(crate) trait MonitorBrightness: Send + Sync {
     fn monitors(&self) -> Result<Vec<Monitor>, String>;
-    fn set_percent(&self, id: &str, percent: u8) -> Result<u8, String>;
+    fn write(&self, id: &str, control: Control, target: TargetValue) -> Result<u8, String>;
+    fn capabilities(&self, id: &str) -> Option<MonitorCapabilities>;
 }
 
 pub(crate) struct SystemMonitorBrightness;
@@ -36,18 +58,29 @@ impl MonitorBrightness for SystemMonitorBrightness {
         Ok(Vec::new())
     }
 
-    fn set_percent(&self, id: &str, percent: u8) -> Result<u8, String> {
+    fn write(&self, id: &str, control: Control, target: TargetValue) -> Result<u8, String> {
         if !super::real_os_effects_armed() {
             return Err("real brightness changes are not armed".into());
         }
         #[cfg(windows)]
         {
-            windows_display::set_percent(id, percent)
+            windows_display::write(id, control, target)
         }
         #[cfg(not(windows))]
         {
-            let _ = (id, percent);
+            let _ = (id, control, target);
             Err("monitor brightness is unavailable on this platform".into())
+        }
+    }
+    fn capabilities(&self, id: &str) -> Option<MonitorCapabilities> {
+        #[cfg(windows)]
+        {
+            windows_display::capabilities(id).ok()
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = id;
+            None
         }
     }
 }
@@ -60,6 +93,22 @@ impl BrightnessRange {
         }
         let value = u64::from(self.current.clamp(self.min, self.max) - self.min);
         Some(((value * 100 + span / 2) / span) as u8)
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn target(self, target: TargetValue) -> Result<u32, String> {
+        let value = match target {
+            TargetValue::Percent(percent) if percent <= 100 => self.value(percent),
+            TargetValue::Raw(value) => value,
+            TargetValue::Percent(_) => return Err("display percentage is outside 0–100".into()),
+        };
+        if self.percent().is_none()
+            || !(self.min..=self.max).contains(&value)
+            || !(self.min..=self.max).contains(&self.current)
+        {
+            return Err("display value is outside its current hardware range".into());
+        }
+        Ok(value)
     }
 
     #[cfg(any(windows, test))]
@@ -81,7 +130,8 @@ mod tests {
             max: 180,
         };
         assert_eq!(range.percent(), Some(25));
-        assert_eq!(range.value(25), 60);
+        assert_eq!(range.target(TargetValue::Percent(25)), Ok(60));
+        assert_eq!(range.target(TargetValue::Raw(61)), Ok(61));
         assert_eq!(range.value(0), 20);
         assert_eq!(range.value(100), 180);
         assert_eq!(BrightnessRange { max: 20, ..range }.percent(), None);
