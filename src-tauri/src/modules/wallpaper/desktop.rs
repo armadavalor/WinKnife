@@ -26,13 +26,6 @@ use crate::core::platform::wallpaper::{
 use super::{Configuration, Layout, HOST, LABEL};
 
 const ORIGIN: &str = "https://winknife-wp.localhost";
-const BROWSER_ARGS: &str = concat!(
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
-    "--disable-background-networking --disable-quic --dns-prefetch-disable ",
-    "--host-resolver-rules=\"MAP * ~NOTFOUND\" ",
-    "--proxy-server=http://offline.invalid:80 --proxy-bypass-list=<-loopback> ",
-    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
-);
 
 #[derive(Default)]
 struct DisplayState {
@@ -236,19 +229,18 @@ fn build_window<R: Runtime>(
     display: &DisplayState,
 ) -> Result<WebviewWindow<R>, Box<dyn std::error::Error>> {
     let paused = Arc::clone(&display.paused);
-    let data = app.path().app_data_dir()?.join("wallpaper-webview");
     let blank = Url::parse("about:blank").map_err(tauri::Error::InvalidUrl)?;
     let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(blank))
         .visible(false)
         .decorations(false)
+        // Undecorated windows keep an invisible resize border with the shadow on.
+        .shadow(false)
         .resizable(false)
         .skip_taskbar(true)
         .focused(false)
         .focusable(false)
         .devtools(false)
-        .data_directory(data)
         .use_https_scheme(true)
-        .additional_browser_args(BROWSER_ARGS)
         .initialization_script_for_all_frames(include_str!("../../../wallpapers/playback.js"))
         .on_navigation(|url| url.as_str() == "about:blank" || is_origin(url))
         .on_new_window(|_, _| NewWindowResponse::Deny)
