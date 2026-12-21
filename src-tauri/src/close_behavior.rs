@@ -27,8 +27,9 @@ pub enum CloseBehavior {
 pub enum CloseAction {
     /// Nothing keeps running, or the user chose to quit: end the app.
     Quit,
-    /// Hide the window and keep running from the tray.
-    Hide,
+    /// Close the window (its WebView2 goes with it) and keep running from
+    /// the tray; the tray or a second launch builds it again.
+    Tray,
     /// Keep the window and ask the user.
     Ask,
 }
@@ -38,7 +39,7 @@ pub enum CloseAction {
 pub fn decide(behavior: CloseBehavior, keeps_running: bool) -> CloseAction {
     match (keeps_running, behavior) {
         (false, _) | (true, CloseBehavior::Quit) => CloseAction::Quit,
-        (true, CloseBehavior::Tray) => CloseAction::Hide,
+        (true, CloseBehavior::Tray) => CloseAction::Tray,
         (true, CloseBehavior::Ask) => CloseAction::Ask,
     }
 }
@@ -74,7 +75,7 @@ mod tests {
     #[test]
     fn a_running_feature_follows_the_saved_choice() {
         assert_eq!(decide(CloseBehavior::Ask, true), CloseAction::Ask);
-        assert_eq!(decide(CloseBehavior::Tray, true), CloseAction::Hide);
+        assert_eq!(decide(CloseBehavior::Tray, true), CloseAction::Tray);
         assert_eq!(decide(CloseBehavior::Quit, true), CloseAction::Quit);
     }
 

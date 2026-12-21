@@ -42,6 +42,11 @@ pub const DRY_RUN_FLAG: &str = "--dry-run";
 const TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long a sign-in launch waits before drawing the wallpaper.
 const BOOT_WALLPAPER_DELAY: std::time::Duration = std::time::Duration::from_secs(8);
+/// How often the tray asks whether a scheduled scan is due while the main
+/// window is closed (the open window asks on its own, `SCHEDULED_CHECK_MS`).
+const SCHEDULED_SCAN_CHECK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+/// The first tray check waits out the sign-in rush.
+const SCHEDULED_SCAN_FIRST: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Whether the process was started with [`DRY_RUN_FLAG`].
 pub fn is_dry_run(args: impl IntoIterator<Item = String>) -> bool {
@@ -150,14 +155,14 @@ pub fn record_launch_route<R: tauri::Runtime>(app: &tauri::AppHandle<R>, args: &
 pub fn handle_second_instance<R: tauri::Runtime>(app: &tauri::AppHandle<R>, argv: Vec<String>) {
     use tauri::Emitter;
 
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
     let args = parse_launch_args(argv);
+    // Recorded before the window opens: a window rebuilt from the tray asks
+    // for the pending route on mount.
     if args.module.is_some() {
         record_launch_route(app, &args);
+    }
+    show_main(app);
+    if args.module.is_some() {
         let _ = app.emit(LAUNCH_NAVIGATE, ());
     }
 }
@@ -665,15 +670,21 @@ pub fn run() {
 
             record_launch_route(app.handle(), &launch);
             tray::install(app.handle())?;
+            #[cfg(windows)]
+            listener::install(app.handle());
             // After sign-in the wallpaper waits a few seconds so it does not
             // compete with Explorer and the other startup apps.
-            let wallpaper_after = if background { BOOT_WALLPAPER_DELAY } else { std::time::Duration::ZERO };
+            let wallpaper_after = if background {
+                BOOT_WALLPAPER_DELAY
+            } else {
+                std::time::Duration::ZERO
+            };
             spawn_ticker(app.handle().clone(), timer, wallpaper_after);
-            window::restore_and_track(app.handle());
-            // The Run entry starts in the tray; the window is created hidden
-            // (tauri.conf.json) so sign-in never flashes it on screen.
-            if let Some(main) = app.get_webview_window("main") {
-                let _ = if background { main.hide() } else { main.show() };
+            // The Run entry starts in the tray with no window at all
+            // (`create: false` in tauri.conf.json): nothing flashes at sign-in
+            // and no WebView2 is spent until the user opens it.
+            if !background {
+                show_main(app.handle());
             }
             #[cfg(windows)]
             {
@@ -691,38 +702,21 @@ pub fn run() {
                     Engine::schedule(app.handle());
                 }
             }
-            #[cfg(windows)]
-            if let Some(window) = app.get_webview_window("main") {
-                use tauri::Emitter;
-
-                let handle = app.handle().clone();
-                let result = window
-                    .hwnd()
-                    .map_err(|err| err.to_string())
-                    .and_then(|hwnd| {
-                        core::platform::monitor_brightness::watch_displays(
-                        windows::Win32::Foundation::HWND(hwnd.0),
-                        move || {
-                            if let Some(service) = handle.try_state::<Arc<modules::monitor_brightness::MonitorBrightnessService>>() {
-                                service.clear_capabilities();
-                            }
-                            if let Err(error) = handle.emit("monitor-brightness:changed", ()) {
-                                tracing::debug!(%error, "could not notify UI of display change");
-                            }
-                        },
-                    ).map_err(|err| err.to_string())
-                    });
-                if let Err(error) = result {
-                    tracing::warn!(%error, "automatic display refresh unavailable");
-                }
-            }
-
             Ok(())
         })
         .invoke_handler(invoke_handler())
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|handle, event| {
+            // Closing to the tray destroys the main window; when it was the
+            // last one (no wallpaper) the app must keep running. An explicit
+            // `exit` carries a code and still ends it.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+            {
+                api.prevent_exit();
+            }
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(taskbar) = handle.try_state::<modules::taskbar_style::TaskbarStyle>() {
                     taskbar.shutdown();
@@ -744,9 +738,16 @@ fn spawn_ticker(
     wallpaper_after: std::time::Duration,
 ) {
     let started = std::time::Instant::now();
+    let mut next_scheduled_scan = started + SCHEDULED_SCAN_FIRST;
     tauri::async_runtime::spawn(async move {
         loop {
             tokio_sleep(TICK_INTERVAL).await;
+            if std::time::Instant::now() >= next_scheduled_scan {
+                next_scheduled_scan += SCHEDULED_SCAN_CHECK;
+                if app.get_webview_window("main").is_none() {
+                    spawn_scheduled_scan(app.clone());
+                }
+            }
             #[cfg(windows)]
             if started.elapsed() >= wallpaper_after {
                 modules::wallpaper::desktop::Engine::schedule(&app);
@@ -772,6 +773,24 @@ fn spawn_ticker(
                     clear_persisted_timer(&app);
                 }
             }
+        }
+    });
+}
+
+/// Run a due scheduled scan from the tray. The backend decides "due" and
+/// refuses overlapping runs; the report waits for the window's next open.
+fn spawn_scheduled_scan(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let result = commands::scheduled_scan_run_due(
+            app.clone(),
+            app.state(),
+            app.state(),
+            app.state(),
+            app.state(),
+        )
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(error = %error.message, "scheduled scan check failed");
         }
     });
 }
@@ -808,8 +827,9 @@ fn notify_warning(app: &tauri::AppHandle, minutes: i64, remaining_secs: i64) {
     }
 }
 
-/// End the app: stop the wallpaper window first, then exit.
+/// End the app: remember the window, stop the wallpaper window, then exit.
 pub(crate) fn quit_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    window::save(app);
     #[cfg(windows)]
     if let Some(engine) = app.try_state::<modules::wallpaper::desktop::Engine>() {
         engine.stop(app);
@@ -817,33 +837,69 @@ pub(crate) fn quit_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     app.exit(0);
 }
 
-/// Hide the main window; the tray keeps the app reachable.
-pub(crate) fn hide_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+/// Close the main window to the tray: destroy it, WebView2 and all, so an
+/// idle tray app holds tens of megabytes instead of hundreds. Everything that
+/// runs from the tray lives in Rust; [`show_main`] builds the window again.
+pub(crate) fn close_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(main) = app.get_webview_window("main") {
-        if let Err(err) = main.hide() {
-            tracing::warn!(error = %err, "could not hide the main window");
+        window::save(app);
+        if let Err(err) = main.destroy() {
+            tracing::warn!(error = %err, "could not close the main window");
         }
     }
+}
+
+/// Bring the main window up: focus it if it exists, otherwise build it again
+/// from its `tauri.conf.json` entry with the saved geometry.
+pub fn show_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let window = match app.get_webview_window("main") {
+        Some(window) => window,
+        None => match window::create(app) {
+            Ok(window) => window,
+            Err(err) => {
+                tracing::warn!(error = %err, "could not open the main window");
+                return;
+            }
+        },
+    };
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
 }
 
 /// Window geometry: put it back where the user left it, and remember it when
 /// they move it.
 mod window {
-    use tauri::{Emitter, Listener, Manager, PhysicalPosition, PhysicalSize};
+    use tauri::{
+        AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow,
+        WebviewWindowBuilder,
+    };
 
     use crate::close_behavior::CloseAction;
 
     use crate::core::window_state::{self, WindowState};
 
+    /// Build the main window from its `tauri.conf.json` entry (created hidden,
+    /// `create: false`), then restore its geometry and start tracking it.
+    pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
+        let config = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|window| window.label == "main")
+            .cloned()
+            .ok_or(tauri::Error::WindowNotFound)?;
+        let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+        restore_and_track(app, &window);
+        Ok(window)
+    }
+
     /// Restore the saved geometry and start recording changes.
     ///
     /// Every step is best-effort: a utility that refused to open because it
     /// could not remember where it was last time would be a poor trade.
-    pub fn restore_and_track(app: &tauri::AppHandle) {
-        let Some(window) = app.get_webview_window("main") else {
-            return;
-        };
-
+    fn restore_and_track<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
         if let Some(db) = crate::managed_database(app) {
             match db.with(window_state::load) {
                 Ok(Some(state)) => {
@@ -873,10 +929,9 @@ mod window {
                         api.prevent_close();
                         crate::quit_app(&handle);
                     }
-                    CloseAction::Hide => {
-                        api.prevent_close();
-                        crate::hide_main(&handle);
-                    }
+                    // Let the close go through: the window and its WebView2
+                    // are destroyed and the tray keeps the app (`close_main`).
+                    CloseAction::Tray => {}
                     CloseAction::Ask => {
                         api.prevent_close();
                         if let Err(err) =
@@ -888,14 +943,10 @@ mod window {
                 }
             }
         });
-        // Also on the app-wide exit path, because a tray "Quit" never asks the
-        // window to close.
-        let handle = app.clone();
-        app.listen("tauri://close-requested", move |_| save(&handle));
     }
 
     /// Whether anything would stop or not come back if the app quit now.
-    fn keeps_running(app: &tauri::AppHandle) -> bool {
+    fn keeps_running<R: Runtime>(app: &AppHandle<R>) -> bool {
         #[cfg(windows)]
         let wallpaper = app
             .try_state::<crate::modules::wallpaper::desktop::Engine>()
@@ -915,14 +966,17 @@ mod window {
         wallpaper || taskbar || autostart
     }
 
-    fn save(app: &tauri::AppHandle) {
+    /// Remember the main window's geometry, if it is open.
+    pub fn save<R: Runtime>(app: &AppHandle<R>) {
         let Some(window) = app.get_webview_window("main") else {
             return;
         };
         let Some(db) = crate::managed_database(app) else {
             return;
         };
-        let (Ok(size), Ok(position)) = (window.outer_size(), window.outer_position()) else {
+        // Inner size, because `set_size` restores the inner size: saving the
+        // outer one grew the window by its frame on every reopen.
+        let (Ok(size), Ok(position)) = (window.inner_size(), window.outer_position()) else {
             return;
         };
         let state = WindowState {
@@ -935,6 +989,52 @@ mod window {
         if let Err(err) = db.with(|conn| window_state::save(conn, &state)) {
             tracing::debug!(error = %err, "window geometry was not saved");
         }
+    }
+}
+
+/// The app-lifetime window that display, session and power notifications
+/// reach while the main window is closed to the tray.
+#[cfg(windows)]
+mod listener {
+    use std::sync::Arc;
+
+    use tauri::{AppHandle, Emitter, Manager, Runtime};
+    use windows::Win32::Foundation::HWND;
+
+    /// The listener's handle, kept as an integer so the state is `Send`.
+    struct Listener(usize);
+
+    /// Create the listener (on the main thread, during setup) and hang the
+    /// display-change watch for monitor brightness on it.
+    pub fn install(app: &AppHandle) {
+        let hwnd = match crate::core::platform::listener::create() {
+            Ok(hwnd) => hwnd,
+            Err(error) => {
+                tracing::warn!(%error, "notification window unavailable");
+                return;
+            }
+        };
+        app.manage(Listener(hwnd.0 as usize));
+        let handle = app.clone();
+        let result = crate::core::platform::monitor_brightness::watch_displays(hwnd, move || {
+            if let Some(service) = handle
+                .try_state::<Arc<crate::modules::monitor_brightness::MonitorBrightnessService>>()
+            {
+                service.clear_capabilities();
+            }
+            if let Err(error) = handle.emit("monitor-brightness:changed", ()) {
+                tracing::debug!(%error, "could not notify UI of display change");
+            }
+        });
+        if let Err(error) = result {
+            tracing::warn!(%error, "automatic display refresh unavailable");
+        }
+    }
+
+    /// The listener window, once [`install`] has created it.
+    pub fn hwnd<R: Runtime>(app: &AppHandle<R>) -> Option<HWND> {
+        app.try_state::<Listener>()
+            .map(|listener| HWND(listener.0 as *mut _))
     }
 }
 
@@ -1079,26 +1179,17 @@ mod tray {
 
     fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         match event.id().as_ref() {
-            ITEM_SHOW => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }
+            ITEM_SHOW => crate::show_main(app),
             ITEM_CANCEL => cancel_timer(app),
             ITEM_BRIGHTNESS => {
-                if let Some(window) = app.get_webview_window("main") {
-                    crate::record_launch_route(
-                        app,
-                        &crate::LaunchArgs {
-                            module: Some("monitor-brightness".into()),
-                        },
-                    );
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                    let _ = app.emit(crate::LAUNCH_NAVIGATE, ());
-                }
+                crate::record_launch_route(
+                    app,
+                    &crate::LaunchArgs {
+                        module: Some("monitor-brightness".into()),
+                    },
+                );
+                crate::show_main(app);
+                let _ = app.emit(crate::LAUNCH_NAVIGATE, ());
             }
             ITEM_BRIGHTNESS_UNDO => change_brightness(app, None),
             id if id.starts_with(BRIGHTNESS_PREFIX) => {
@@ -1190,6 +1281,24 @@ mod tray {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_main_window_is_built_in_code_not_at_startup() {
+        // `show_main` builds it from this entry; a background (tray) launch
+        // must never create it, so the config must not either.
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("valid tauri.conf.json");
+        let windows = conf["app"]["windows"].as_array().expect("windows list");
+        let main = windows
+            .iter()
+            .find(|window| window["label"] == "main")
+            .expect("a window labelled main");
+        assert_eq!(main["create"], false);
+        assert_eq!(
+            main["visible"], false,
+            "shown only after its geometry is restored"
+        );
+    }
 
     #[test]
     fn the_dry_run_flag_is_detected() {

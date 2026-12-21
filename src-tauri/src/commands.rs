@@ -3780,7 +3780,7 @@ pub fn window_close_choice<R: Runtime>(
         if choice == CloseBehavior::Quit {
             crate::quit_app(&app);
         } else {
-            crate::hide_main(&app);
+            crate::close_main(&app);
         }
         Ok(())
     })

@@ -3049,6 +3049,29 @@ quick levels, and undo. It reuses the tray icon and main window. Game uses a 50%
 contrast baseline on supported external displays. Reading and Night adjust
 brightness.
 
+## 2026-12-21 — Tray without a WebView
+
+Closing to the tray now destroys the main window and its WebView2 instead of
+hiding it; the tray "Open" item, the brightness submenu and a second launch
+build it again from its `tauri.conf.json` entry (`create: false`, so a
+`--background` sign-in start never creates it). `RunEvent::ExitRequested`
+without an exit code is prevented, so the app stays when the last window goes.
+
+- Display, session and power notifications (wallpaper) and the brightness
+  display-change watch moved from the main window's HWND to a hidden top-level
+  listener window that lives as long as the app.
+- The scheduled scan check also runs from the Rust ticker (first after 60 s,
+  then every 5 min) while the main window is closed; the open window keeps
+  asking on its own. The update check still runs only when the window opens.
+- Window geometry is saved as the inner size, which `set_size` restores; the
+  outer size grew the window by its frame on every reopen.
+
+Measured on a release build with a separate identifier (idle, 10 s samples):
+window open 454 MB working set / 395 MB private, 7 processes; tray with the
+wallpaper off 35 MB / 13 MB, 1 process (was ~668 MB); `--background` start
+19 MB / 8 MB; tray with Kızıl Yelken 353 MB / 293 MB. Reopening from the tray
+shows the window in 150–420 ms and the UI is ready in 550–850 ms.
+
 ## 2026-12-21 — Page titles in the title bar, pin tiles, inline tool search
 
 - Page headers are gone from every page: the title bar already names the page. `PageHeader` now renders a screen-reader-only `h1` and hands its info text to a small `pageInfo` store; the title bar shows it as an (i) next to the page name (`TitleInfo`). Pages without info show no (i).

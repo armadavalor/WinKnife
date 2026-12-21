@@ -112,8 +112,8 @@ impl Engine {
         }
         let mut display = self.display.lock().map_err(|_| "wallpaper display state is poisoned")?;
         if display.notifications.is_none() {
-            let main = app.get_webview_window("main").ok_or("main window unavailable")?;
-            display.notifications = Some(self.platform.subscribe(main.hwnd()?)?);
+            let listener = crate::listener::hwnd(app).ok_or("notification window unavailable")?;
+            display.notifications = Some(self.platform.subscribe(listener)?);
         }
         let generations = self.platform.generations();
         let window = app.get_webview_window(LABEL);

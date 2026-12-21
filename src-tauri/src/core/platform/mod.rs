@@ -25,6 +25,8 @@ pub(crate) mod explorer;
 pub(crate) mod file_id;
 pub(crate) mod guard;
 pub(crate) mod hosts;
+#[cfg(windows)]
+pub(crate) mod listener;
 pub(crate) mod lock;
 pub(crate) mod message;
 pub(crate) mod monitor_brightness;
