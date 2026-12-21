@@ -15,6 +15,7 @@
   import { onMount } from "svelte";
 
   import PageHeader from "$lib/components/PageHeader.svelte";
+  import StartWithWindows from "$lib/components/StartWithWindows.svelte";
   import {
     execute,
     getSettings,
@@ -206,6 +207,10 @@
 
 <div class="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
   <PageHeader title={t("settings.title")} info={t("settings.subtitle")} />
+
+  <section class="rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <StartWithWindows />
+  </section>
 
   <section class="rounded-xl border border-surface-2 bg-surface-1 p-6">
     <h2 class="text-sm font-medium">{t("settings.appearanceTitle")}</h2>

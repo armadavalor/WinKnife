@@ -91,6 +91,7 @@ import type {
   AppsList,
   SignerInfo,
   WallpaperConfiguration,
+  WallpaperLayout,
   WallpaperPreferences,
 } from "$lib/types";
 import { isApiError } from "$lib/types";
@@ -1024,6 +1025,21 @@ export function wallpaperImport(source: string): Promise<WallpaperConfiguration>
 
 export function wallpaperUnlist(id: string): Promise<WallpaperConfiguration> {
   return invoke<WallpaperConfiguration>("wallpaper_unlist", { id });
+}
+
+/** Whether WinKnife starts hidden in the tray at sign-in. */
+export function autostartGet(): Promise<boolean> {
+  return invoke<boolean>("autostart_get");
+}
+
+/** Add or remove the sign-in entry; returns the new state. */
+export function autostartSet(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("autostart_set", { enabled });
+}
+
+/** Choose how a wallpaper package spans the monitors. */
+export function wallpaperSetLayout(id: string, layout: WallpaperLayout): Promise<WallpaperConfiguration> {
+  return invoke<WallpaperConfiguration>("wallpaper_set_layout", { id, layout });
 }
 
 /** Current taskbar style preferences and desktop support. */

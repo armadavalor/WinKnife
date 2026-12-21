@@ -15,7 +15,7 @@
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatBytes, formatDateTime, formatRemaining } from "$lib/format";
   import { pinnedModules } from "$lib/pinnedModules";
-  import { t, tModuleName } from "$lib/i18n";
+  import { t, tModuleDescription, tModuleName } from "$lib/i18n";
   import { dashboardStore } from "$lib/stores/dashboard.svelte";
   import { pinnedModulesStore } from "$lib/stores/pinnedModules.svelte";
   import { moduleStore } from "$lib/stores/modules.svelte";
@@ -39,6 +39,8 @@
 
   const glass =
     "rounded-2xl border border-surface-3/60 bg-surface-1/[var(--panel-alpha,60%)] backdrop-blur-xl";
+  // Pinned tools sit on the animated backdrop; an opaque card keeps their text readable.
+  const solid = "rounded-2xl border border-surface-3 bg-surface-1 shadow-sm";
 </script>
 
 <div class="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
@@ -114,10 +116,15 @@
           <li class="group relative">
             <a
               href="/{module.id}"
-              class="flex items-center gap-3 {glass} px-4 py-3 pr-9 text-sm font-medium transition-colors hover:bg-surface-1/85"
+              class="flex items-center gap-3 {solid} px-4 py-3 pr-9 transition-colors hover:border-accent/40 hover:bg-surface-2"
             >
-              <ModuleIcon name={module.icon} class="size-5 shrink-0 text-accent" />
-              <span class="truncate">{name}</span>
+              <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-accent/10">
+                <ModuleIcon name={module.icon} class="size-5 text-accent" />
+              </span>
+              <span class="min-w-0">
+                <span class="block truncate text-sm font-semibold text-ink">{name}</span>
+                <span class="block truncate text-xs text-ink-muted">{tModuleDescription(module.id, module.description)}</span>
+              </span>
             </a>
             <button
               type="button"
@@ -131,7 +138,7 @@
         <li>
           <button
             type="button"
-            class="flex w-full items-center justify-center gap-2 {glass} border-dashed px-4 py-3 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-1/85 hover:text-ink"
+            class="flex h-full min-h-[3.75rem] w-full items-center justify-center gap-2 {solid} border-dashed px-4 py-3 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink"
             aria-haspopup="dialog"
             aria-expanded={picking}
             onclick={() => (picking = !picking)}

@@ -110,6 +110,10 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             args: json!({ "source": &root }),
         },
         Probe {
+            command: "wallpaper_set_layout",
+            args: json!({ "id": "probe-missing-package", "layout": "per-monitor" }),
+        },
+        Probe {
             command: "wallpaper_unlist",
             args: json!({ "id": "pilot" }),
         },
@@ -530,6 +534,15 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
         Probe {
             command: "keep_awake_stop",
             args: json!({}),
+        },
+        Probe {
+            command: "autostart_get",
+            args: json!({}),
+        },
+        // Turning it off when it was never on reads the key and writes nothing.
+        Probe {
+            command: "autostart_set",
+            args: json!({ "enabled": false }),
         },
         Probe {
             command: "taskbar_style_get",

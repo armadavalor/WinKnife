@@ -1632,8 +1632,11 @@ export interface WallpaperPreferences {
 export interface WallpaperPackage {
   id: string;
   name: string;
-  layout: "virtual-desktop" | "per-monitor";
+  layout: WallpaperLayout;
 }
+
+/** How a wallpaper package covers several monitors. */
+export type WallpaperLayout = "virtual-desktop" | "per-monitor";
 
 export interface WallpaperConfiguration {
   preferences: WallpaperPreferences;

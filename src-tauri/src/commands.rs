@@ -3711,6 +3711,33 @@ pub fn keep_awake_status(engine: State<'_, Arc<KeepAwake>>) -> Result<KeepAwakeS
     guarded("keep_awake_status", || Ok(engine.status()))
 }
 
+fn current_exe_text() -> crate::core::error::Result<String> {
+    Ok(std::env::current_exe()?.display().to_string())
+}
+
+/// Whether WinKnife starts hidden in the tray when the user signs in.
+#[tauri::command(async)]
+pub fn autostart_get() -> Result<bool, ApiError> {
+    guarded("autostart_get", || {
+        Ok(crate::autostart::enabled(
+            &SystemRegistry,
+            &current_exe_text()?,
+        )?)
+    })
+}
+
+/// Add or remove the per-user `Run` entry that starts WinKnife in the tray.
+#[tauri::command(async)]
+pub fn autostart_set(enabled: bool) -> Result<bool, ApiError> {
+    guarded("autostart_set", || {
+        Ok(crate::autostart::set(
+            &SystemRegistry,
+            &current_exe_text()?,
+            enabled,
+        )?)
+    })
+}
+
 /// Current taskbar style preferences and desktop support.
 #[tauri::command(async)]
 pub fn taskbar_style_get(service: State<'_, TaskbarStyle>) -> Result<TaskbarStatus, ApiError> {
@@ -4445,6 +4472,27 @@ pub async fn wallpaper_import<R: Runtime>(
 ///
 /// # Errors
 /// Returns an error for the built-in pilot or when saving fails.
+/// Change how a wallpaper package spans the monitors.
+///
+/// # Errors
+/// Returns an error for an unknown package or when saving fails.
+#[tauri::command(async)]
+pub fn wallpaper_set_layout<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    id: String,
+    layout: wallpaper::Layout,
+) -> Result<wallpaper::Configuration, ApiError> {
+    guarded("wallpaper_set_layout", || {
+        let config = wallpaper::set_layout(&db, &id, layout)?;
+        #[cfg(windows)]
+        wallpaper::desktop::Engine::refresh(&app);
+        #[cfg(not(windows))]
+        let _ = app;
+        Ok(config)
+    })
+}
+
 #[tauri::command(async)]
 pub fn wallpaper_unlist<R: Runtime>(
     app: AppHandle<R>,

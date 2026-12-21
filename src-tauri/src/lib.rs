@@ -9,6 +9,7 @@
 //! way to reach the OS on its own. `main.rs` is a shim so the same entry point
 //! serves the mobile target.
 
+pub mod autostart;
 pub mod commands;
 pub mod core;
 pub mod modules;
@@ -38,6 +39,8 @@ pub const DRY_RUN_FLAG: &str = "--dry-run";
 
 /// How often the timer ticks. One second so the tray countdown is honest.
 const TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long a sign-in launch waits before drawing the wallpaper.
+const BOOT_WALLPAPER_DELAY: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// Whether the process was started with [`DRY_RUN_FLAG`].
 pub fn is_dry_run(args: impl IntoIterator<Item = String>) -> bool {
@@ -454,6 +457,7 @@ fn application_commands<R: tauri::Runtime>(
         commands::wallpaper_save,
         commands::wallpaper_import,
         commands::wallpaper_unlist,
+        commands::wallpaper_set_layout,
         commands::dashboard_summary,
         commands::start_scan,
         commands::cancel_scan,
@@ -534,6 +538,8 @@ fn application_commands<R: tauri::Runtime>(
         commands::keep_awake_start,
         commands::keep_awake_stop,
         commands::keep_awake_status,
+        commands::autostart_get,
+        commands::autostart_set,
         commands::taskbar_style_get,
         commands::taskbar_style_set,
         commands::monitor_brightness_list,
@@ -611,6 +617,7 @@ pub fn run() {
         modules::restore_point::LaunchMode::App(launch) => launch,
     };
     let dry_run = is_dry_run(std::env::args());
+    let background = autostart::is_background_launch(std::env::args());
     // An elevated restart waits for the copy that asked for it, or the
     // single-instance plugin below would hand its argv back and exit (K-021).
     if let Some(pid) = core::platform::previous_instance(std::env::args()) {
@@ -651,8 +658,16 @@ pub fn run() {
 
             record_launch_route(app.handle(), &launch);
             tray::install(app.handle())?;
-            spawn_ticker(app.handle().clone(), timer);
+            // After sign-in the wallpaper waits a few seconds so it does not
+            // compete with Explorer and the other startup apps.
+            let wallpaper_after = if background { BOOT_WALLPAPER_DELAY } else { std::time::Duration::ZERO };
+            spawn_ticker(app.handle().clone(), timer, wallpaper_after);
             window::restore_and_track(app.handle());
+            // The Run entry starts in the tray; the window is created hidden
+            // (tauri.conf.json) so sign-in never flashes it on screen.
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = if background { main.hide() } else { main.show() };
+            }
             #[cfg(windows)]
             {
                 use modules::wallpaper::desktop::Engine;
@@ -665,7 +680,9 @@ pub fn run() {
                     })
                     .unwrap_or_default();
                 app.manage(Engine::new(&config, !dry_run));
-                Engine::schedule(app.handle());
+                if !background {
+                    Engine::schedule(app.handle());
+                }
             }
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
@@ -714,12 +731,21 @@ pub fn run() {
 }
 
 /// Drive the timer once a second: emit a tick, fire warnings, refresh the tray.
-fn spawn_ticker(app: tauri::AppHandle, timer: Arc<ShutdownTimer>) {
+fn spawn_ticker(
+    app: tauri::AppHandle,
+    timer: Arc<ShutdownTimer>,
+    wallpaper_after: std::time::Duration,
+) {
+    let started = std::time::Instant::now();
     tauri::async_runtime::spawn(async move {
         loop {
             tokio_sleep(TICK_INTERVAL).await;
             #[cfg(windows)]
-            modules::wallpaper::desktop::Engine::schedule(&app);
+            if started.elapsed() >= wallpaper_after {
+                modules::wallpaper::desktop::Engine::schedule(&app);
+            }
+            #[cfg(not(windows))]
+            let _ = (started, wallpaper_after);
             match timer.tick(chrono::Utc::now()) {
                 Tick::Idle => tray::set_tooltip(&app, None),
                 Tick::Counting {
@@ -812,9 +838,14 @@ mod window {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 save(&handle);
                 #[cfg(windows)]
-                if handle.try_state::<crate::modules::wallpaper::desktop::Engine>()
-                    .is_some_and(|engine| engine.enabled())
-                {
+                // Closing must not undo what keeps running from the tray.
+                let wallpaper = handle
+                    .try_state::<crate::modules::wallpaper::desktop::Engine>()
+                    .is_some_and(|engine| engine.enabled());
+                let taskbar = handle
+                    .try_state::<crate::modules::taskbar_style::TaskbarStyle>()
+                    .is_some_and(|style| style.status().settings.enabled);
+                if wallpaper || taskbar {
                     if let Some(main) = handle.get_webview_window("main") {
                         api.prevent_close();
                         if let Err(err) = main.hide() {
