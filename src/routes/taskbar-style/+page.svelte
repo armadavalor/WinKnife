@@ -2,7 +2,9 @@
   import { onMount } from "svelte";
 
   import { taskbarStyleGet, taskbarStyleSet } from "$lib/api";
+  import LoadingNote from "$lib/components/LoadingNote.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
+  import StartWithWindows from "$lib/components/StartWithWindows.svelte";
   import { t } from "$lib/i18n";
   import type { TaskbarMode, TaskbarSettings, TaskbarStatus } from "$lib/types";
 
@@ -92,6 +94,8 @@
 
   {#if loadFailed}
     <p role="alert" class="text-sm text-risk-danger">{t("taskbarStyle.loadFailed")}</p>
+  {:else if !status}
+    <LoadingNote text={t("dashboard.loading")} />
   {/if}
   <div aria-live="polite" class="contents">
     {#if status?.support === "unsupported"}
@@ -170,5 +174,6 @@
         <p role="status" class="mt-3 text-sm text-ink-muted">{t("settings.saved")}</p>
       {/if}
     </form>
+    <div class="rounded-xl border border-surface-2 bg-surface-1 p-6"><StartWithWindows /></div>
   {/if}
 </div>

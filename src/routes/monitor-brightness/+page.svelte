@@ -29,7 +29,12 @@
   let capabilityRevision = $state(0);
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-  let syncMode = $state<"equal" | "relative">("relative");
+  const SYNC_MODE_KEY = "winknife.brightness.syncMode";
+  // The user's choice survives navigation and restarts.
+  let syncMode = $state<"equal" | "relative">(
+    localStorage.getItem(SYNC_MODE_KEY) === "equal" ? "equal" : "relative",
+  );
+  $effect(() => localStorage.setItem(SYNC_MODE_KEY, syncMode));
   let gesture: { id: string; value: number }[] | undefined;
   let pointerId: number | undefined;
   let groupPosition = $state<number | null>(null);

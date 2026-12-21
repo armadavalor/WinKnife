@@ -192,6 +192,20 @@ pub fn unlist(db: &Database, id: &str) -> Result<Configuration> {
     })
 }
 
+/// Let the user choose how a package covers several monitors; the value from
+/// its manifest is only the starting point.
+pub fn set_layout(db: &Database, id: &str, layout: Layout) -> Result<Configuration> {
+    update(db, |config| {
+        let package = config
+            .packages
+            .iter_mut()
+            .find(|package| package.id == id)
+            .ok_or_else(|| invalid("Unknown wallpaper package."))?;
+        package.layout = layout;
+        Ok(())
+    })
+}
+
 fn update(
     db: &Database,
     change: impl FnOnce(&mut Configuration) -> Result<()>,
@@ -597,6 +611,14 @@ impl ToolModule for WallpaperModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_user_can_override_a_package_layout() {
+        let db = Database::new(crate::core::db::open_in_memory().unwrap());
+        let config = set_layout(&db, PILOT, Layout::PerMonitor).unwrap();
+        assert_eq!(config.selected().map(|pack| pack.layout), Some(Layout::PerMonitor));
+        assert!(set_layout(&db, "missing", Layout::PerMonitor).is_err());
+    }
 
     #[test]
     fn defaults_are_disabled_with_the_pilot_at_thirty_fps() {
