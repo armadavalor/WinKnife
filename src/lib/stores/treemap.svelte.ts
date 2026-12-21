@@ -10,6 +10,7 @@
 import {
   cancelScan,
   onScanProgress,
+  pickFolder,
   treemapCached,
   treemapChildren,
   treemapDrives,
@@ -52,8 +53,12 @@ class TreemapStore {
   scanId = $state<string | null>(null);
   /** Stop was pressed; sent as soon as an event names the walk. */
   stopping = $state(false);
-  /** Files seen so far, for the progress line. */
+  /** Files and folders seen so far, for the progress line. */
   scanned = $state(0);
+  /** Bytes counted so far. */
+  bytesScanned = $state(0);
+  /** A folder the user chose instead of a whole drive. */
+  folder = $state<string | null>(null);
   /** Where the walk is right now. */
   currentPath = $state<string | null>(null);
   /** Set when the last walk was stopped early. */
@@ -119,7 +124,20 @@ class TreemapStore {
     }
   }
 
-  /** Walk the selected drive. */
+  /** Let the user pick any folder, then show (or offer to map) it. */
+  async chooseFolder(): Promise<void> {
+    try {
+      const [picked] = await pickFolder();
+      if (picked) {
+        this.folder = picked;
+        await this.select(picked);
+      }
+    } catch (error: unknown) {
+      this.error = message(error);
+    }
+  }
+
+  /** Walk the selected drive or folder. */
   async scan(): Promise<void> {
     const root = this.selected;
     if (root === null || this.scanning) {
@@ -129,6 +147,7 @@ class TreemapStore {
     this.scanId = null;
     this.stopping = false;
     this.scanned = 0;
+    this.bytesScanned = 0;
     this.currentPath = null;
     this.error = null;
     try {
@@ -200,6 +219,7 @@ class TreemapStore {
         void cancelScan(payload.scanId);
       }
       this.scanned = payload.itemsScanned;
+      this.bytesScanned = payload.bytesScanned ?? this.bytesScanned;
       this.currentPath = payload.currentPath;
     });
   }

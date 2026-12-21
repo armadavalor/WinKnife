@@ -263,6 +263,8 @@ export interface ScanProgress {
   pct: number | null;
   /** Items to get through when the total is known (the cleaner's analyse phase). */
   itemsTotal: number | null;
+  /** Bytes counted so far, for walks that size what they see (the disk map). */
+  bytesScanned?: number | null;
 }
 
 /** Payload of `scan:done`. */
@@ -581,9 +583,14 @@ export type TreemapCategory =
   | "audio"
   | "archive"
   | "code"
-  | "app"
-  | "document"
+  | "system"
   | "other";
+
+/** Bytes of one category below a folder. */
+export interface CategorySize {
+  category: TreemapCategory;
+  bytes: number;
+}
 
 /** One rectangle to draw. */
 export interface TreeChild {
@@ -607,6 +614,10 @@ export interface TreeChild {
   itemCount: number;
   /** A plain file's mtime when the map read it; `null` for anything else. */
   modified: string | null;
+  /** Files it stands for: everything below a folder, `1` for a file. */
+  fileCount: number;
+  /** A folder's biggest category by bytes; `null` for files or when unknown. */
+  dominant: TreemapCategory | null;
 }
 
 /** A path the disk map's tag list could not take, with Rust's reason. */
@@ -638,6 +649,10 @@ export interface TreeLevel {
   folded: number;
   unreadableBelow: number;
   compressedBelow: number;
+  /** Files below this folder, at every depth. */
+  fileCount: number;
+  /** Bytes per category below this folder, largest first, empty ones left out. */
+  categoryBytes: CategorySize[];
   /** Root first, this directory last. */
   breadcrumb: string[];
 }

@@ -285,6 +285,7 @@ fn run_cleaner_scan<R: Runtime>(
                     current_path: Some(path.display().to_string()),
                     pct: None,
                     items_total: None,
+                    bytes_scanned: None,
                 };
                 if let Err(err) = events::emit_scan_progress(app, &payload) {
                     tracing::debug!(error = %err, "scan progress event was not delivered");
@@ -329,6 +330,7 @@ fn run_cleaner_scan<R: Runtime>(
                     current_path: Some(path.display().to_string()),
                     pct: percent(done, total),
                     items_total: Some(total),
+                    bytes_scanned: None,
                 };
                 if let Err(err) = events::emit_scan_progress(app, &payload) {
                     tracing::debug!(error = %err, "scan progress event was not delivered");
@@ -779,6 +781,7 @@ pub async fn start_duplicate_scan<R: Runtime>(
                 current_path: Some(progress.current_path.display().to_string()),
                 pct: percent(progress.done, progress.total),
                 items_total: None,
+                bytes_scanned: None,
             };
             if let Err(err) = events::emit_scan_progress(&app, &payload) {
                 tracing::debug!(error = %err, "duplicate progress event was not delivered");
@@ -989,6 +992,7 @@ pub async fn start_similar_image_scan<R: Runtime>(
                 current_path: Some(progress.current_path.display().to_string()),
                 pct: percent(progress.done, progress.total),
                 items_total: None,
+                bytes_scanned: None,
             };
             if let Err(err) = events::emit_scan_progress(&app, &payload) {
                 tracing::debug!(error = %err, "image progress event was not delivered");
@@ -1212,6 +1216,7 @@ pub async fn start_empty_folder_scan<R: Runtime>(
                 current_path: Some(current.display().to_string()),
                 pct: None,
                 items_total: None,
+                bytes_scanned: None,
             };
             if let Err(err) = events::emit_scan_progress(&app, &payload) {
                 tracing::debug!(error = %err, "empty-folder progress event was not delivered");
@@ -1227,6 +1232,7 @@ pub async fn start_empty_folder_scan<R: Runtime>(
             current_path: Some(root.display().to_string()),
             pct: None,
             items_total: None,
+            bytes_scanned: None,
         };
         if let Err(err) = events::emit_scan_progress(&app, &initial) {
             tracing::debug!(error = %err, "initial empty-folder progress event was not delivered");
@@ -1357,6 +1363,7 @@ pub async fn start_uninstaller_scan<R: Runtime>(
                 current_path: Some(current.display().to_string()),
                 pct: None,
                 items_total: None,
+                bytes_scanned: None,
             };
             if let Err(err) = events::emit_scan_progress(&app, &payload) {
                 tracing::debug!(error = %err, "leftover progress event was not delivered");
@@ -1371,6 +1378,7 @@ pub async fn start_uninstaller_scan<R: Runtime>(
             current_path: None,
             pct: None,
             items_total: None,
+            bytes_scanned: None,
         };
         if let Err(err) = events::emit_scan_progress(&app, &initial) {
             tracing::debug!(error = %err, "initial leftover progress event was not delivered");
@@ -1499,6 +1507,7 @@ pub async fn start_archiver_scan<R: Runtime>(
             current_path: Some(root.display().to_string()),
             pct: None,
             items_total: None,
+            bytes_scanned: None,
         };
         if let Err(err) = events::emit_scan_progress(&app, &initial) {
             tracing::debug!(error = %err, "initial archiver progress event was not delivered");
@@ -1521,6 +1530,7 @@ pub async fn start_archiver_scan<R: Runtime>(
                     current_path: Some(current.display().to_string()),
                     pct: None,
                     items_total: None,
+                    bytes_scanned: None,
                 };
                 if let Err(err) = events::emit_scan_progress(&progress_app, &payload) {
                     tracing::debug!(error = %err, "archiver progress event was not delivered");
@@ -1791,6 +1801,7 @@ pub async fn treemap_scan<R: Runtime>(
                     current_path: Some(progress.current_path.display().to_string()),
                     pct: None,
                     items_total: None,
+                    bytes_scanned: Some(progress.bytes),
                 };
                 if let Err(err) = events::emit_scan_progress(&app, &payload) {
                     tracing::debug!(error = %err, "treemap progress event was not delivered");
