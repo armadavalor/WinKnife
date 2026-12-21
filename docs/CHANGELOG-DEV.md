@@ -3071,3 +3071,9 @@ window open 454 MB working set / 395 MB private, 7 processes; tray with the
 wallpaper off 35 MB / 13 MB, 1 process (was ~668 MB); `--background` start
 19 MB / 8 MB; tray with Kızıl Yelken 353 MB / 293 MB. Reopening from the tray
 shows the window in 150–420 ms and the UI is ready in 550–850 ms.
+
+## 2026-12-21 — Page titles in the title bar, pin tiles, inline tool search
+
+- Page headers are gone from every page: the title bar already names the page. `PageHeader` now renders a screen-reader-only `h1` and hands its info text to a small `pageInfo` store; the title bar shows it as an (i) next to the page name (`TitleInfo`). Pages without info show no (i).
+- Dashboard pins are uniform frosted tiles (same glass as `.panel`, accent icon). In edit mode tiles reorder by pointer drag (drop onto another tile takes its place) or Alt+←/→, unpin with a corner × or Delete, and unpinned tools appear as dashed tiles to click and pin. `movePinnedTo` replaces `movePinned` and has unit tests.
+- Tool search is an inline combobox in the sidebar: results drop under the box with icon, name and group; Ctrl+K focuses it. The modal is removed.

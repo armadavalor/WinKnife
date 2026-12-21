@@ -13,8 +13,10 @@
 
   import Icon from "$lib/components/Icon.svelte";
   import ModuleIcon from "$lib/components/ModuleIcon.svelte";
+  import TitleInfo from "$lib/components/TitleInfo.svelte";
   import { t, tModuleName } from "$lib/i18n";
   import { moduleStore } from "$lib/stores/modules.svelte";
+  import { pageInfo } from "$lib/stores/pageInfo.svelte";
 
   // Our own place in history, since the browser does not say whether forward exists.
   let index = $state(0);
@@ -54,7 +56,7 @@
 </script>
 
 <header
-  class="relative flex h-8 shrink-0 select-none items-center border-b border-surface-2 bg-surface-1/[var(--sidebar-alpha,70%)] backdrop-blur-xl"
+  class="relative z-30 flex h-8 shrink-0 select-none items-center border-b border-surface-2 bg-surface-1/[var(--sidebar-alpha,70%)] backdrop-blur-xl"
   data-tauri-drag-region
 >
   <div class="flex items-center gap-1 pl-2">
@@ -67,14 +69,14 @@
   </div>
 
   {#if current}
-    <!-- Centred on the window; clicks fall through to the drag region. -->
-    <p class="pointer-events-none absolute inset-x-0 mx-auto flex w-fit max-w-[50%] items-center gap-2 text-[0.8rem] font-medium text-ink">
+    <!-- Centred on the window; clicks fall through to the drag region, except on the (i). -->
+    <p class="pointer-events-none absolute inset-x-0 mx-auto flex w-fit max-w-[50%] items-center gap-2 text-[0.8rem] font-medium text-ink [&_[role=presentation]]:pointer-events-auto">
       {#if current.icon}
         <Icon name={current.icon} class="size-4 shrink-0 text-ink-muted" />
       {:else if current.module}
         <ModuleIcon name={current.module} class="size-4 shrink-0 text-ink-muted" />
       {/if}
-      <span class="truncate">{current.name}</span>
+      <TitleInfo title={current.name} info={pageInfo.text ?? undefined} class="truncate" />
     </p>
   {/if}
 

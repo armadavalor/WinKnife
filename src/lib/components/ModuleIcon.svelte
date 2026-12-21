@@ -43,6 +43,7 @@
     env: "list",
     leftovers: "folder",
     archive: "folder-search",
+    monitor: "monitor",
   };
 </script>
 

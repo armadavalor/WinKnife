@@ -30,11 +30,14 @@ export function pinnedModules<T extends { id: string }>(
   return pinned.flatMap((id) => modules.filter((m) => m.id === id));
 }
 
-/** The list with `id` moved `by` places (clamped); unknown ids change nothing. */
-export function movePinned(pinned: readonly string[], id: string, by: number): string[] {
-  const from = pinned.indexOf(id);
-  if (from < 0) return [...pinned];
-  const to = Math.max(0, Math.min(pinned.length - 1, from + by));
+/**
+ * The list with `id` moved to where `target` is now: dropping a pin on
+ * another takes that one's place, the ones between shift one step toward
+ * the gap. Unknown ids change nothing.
+ */
+export function movePinnedTo(pinned: readonly string[], id: string, target: string): string[] {
+  const to = pinned.indexOf(target);
+  if (!pinned.includes(id) || to < 0) return [...pinned];
   const next = pinned.filter((other) => other !== id);
   next.splice(to, 0, id);
   return next;
