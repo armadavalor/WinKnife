@@ -358,6 +358,14 @@ fn middle_diff(a: &[&str], b: &[&str]) -> Vec<DiffLine> {
     let removed = |t: &&str| DiffLine::Removed { text: (*t).to_owned() };
     let added = |t: &&str| DiffLine::Added { text: (*t).to_owned() };
     if a.len().saturating_mul(b.len()) > DIFF_CELL_CAP {
+        // Too big for LCS. Same length (toggles, in-place edits): pair line by line.
+        if a.len() == b.len() {
+            return a
+                .iter()
+                .zip(b)
+                .flat_map(|(x, y)| if x == y { vec![same(x)] } else { vec![removed(x), added(y)] })
+                .collect();
+        }
         return a.iter().map(removed).chain(b.iter().map(added)).collect();
     }
     // lcs[i][j]: longest common run of a[i..] and b[j..].
@@ -390,13 +398,15 @@ fn middle_diff(a: &[&str], b: &[&str]) -> Vec<DiffLine> {
 }
 
 fn collapse(ops: Vec<DiffLine>) -> Vec<DiffLine> {
-    let changed: Vec<usize> = ops
-        .iter()
-        .enumerate()
-        .filter(|(_, op)| !matches!(op, DiffLine::Same { .. }))
-        .map(|(index, _)| index)
-        .collect();
-    let near_change = |index: usize| changed.iter().any(|&c| c.abs_diff(index) <= DIFF_CONTEXT);
+    // Linear: mark the context window around each change once.
+    let mut keep = vec![false; ops.len()];
+    for (index, op) in ops.iter().enumerate() {
+        if !matches!(op, DiffLine::Same { .. }) {
+            let end = (index + DIFF_CONTEXT + 1).min(ops.len());
+            keep[index.saturating_sub(DIFF_CONTEXT)..end].fill(true);
+        }
+    }
+    let near_change = |index: usize| keep[index];
     let mut out = Vec::new();
     let mut skipped = 0;
     for (index, op) in ops.into_iter().enumerate() {
@@ -442,8 +452,6 @@ pub struct HostsDocument {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostsPreview {
-    /// Parsed new text.
-    pub lines: Vec<HostsLine>,
     /// Empty when it may be saved.
     pub problems: Vec<Problem>,
     /// Current file → new text.
@@ -597,7 +605,6 @@ impl HostsService {
         let (_, current, _) = self.current()?;
         let text = text.replace("\r\n", "\n");
         Ok(HostsPreview {
-            lines: parse(&text),
             problems: validate(&text),
             diff: diff(&current, &text),
             changed: text != current,
@@ -905,6 +912,19 @@ mod tests {
         assert!(ops.contains(&DiffLine::Added { text: "line ten".to_owned() }));
         assert_eq!(ops.last(), Some(&DiffLine::Gap { lines: 7 }));
         assert!(diff(&old, &old).is_empty());
+    }
+
+    #[test]
+    fn a_large_file_diffs_only_the_changed_lines() {
+        let old: String = (0..50_000).map(|n| format!("0.0.0.0 host{n}.example\n")).collect();
+        let new = old
+            .replace("0.0.0.0 host5.example\n", "# 0.0.0.0 host5.example\n")
+            .replace("0.0.0.0 host49990.example\n", "# 0.0.0.0 host49990.example\n");
+        let changed = diff(&old, &new)
+            .iter()
+            .filter(|op| matches!(op, DiffLine::Added { .. } | DiffLine::Removed { .. }))
+            .count();
+        assert_eq!(changed, 4);
     }
 
     #[test]
