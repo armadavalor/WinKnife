@@ -16,7 +16,6 @@
   import ModuleIcon from "$lib/components/ModuleIcon.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatBytes, formatDateTime, formatRemaining } from "$lib/format";
-  import { navGroupOf, type NavGroup } from "$lib/categories";
   import { pinnedModules } from "$lib/pinnedModules";
   import { t, tModuleName } from "$lib/i18n";
   import { dashboardStore } from "$lib/stores/dashboard.svelte";
@@ -39,20 +38,6 @@
   const pinned = $derived(pinnedModules(moduleStore.modules, pinnedModulesStore.ids));
   const unpinned = $derived(moduleStore.modules.filter((m) => !pinnedModulesStore.ids.includes(m.id)));
   let editing = $state(false);
-
-  // Tint per sidebar group, from the sky palette: accent teal, navy, green, sky blue, cream.
-  const GROUP_HUE: Record<NavGroup, { h: number; c: number }> = {
-    storage: { h: 205, c: 0.09 },
-    system: { h: 268, c: 0.08 },
-    apps: { h: 152, c: 0.08 },
-    network: { h: 232, c: 0.09 },
-    power: { h: 80, c: 0.08 },
-    other: { h: 265, c: 0.02 },
-  };
-  function hueStyle(module: { category?: string }): string {
-    const { h, c } = GROUP_HUE[navGroupOf(module)];
-    return `--tile-h: ${h}; --tile-c: ${c}`;
-  }
 
   // Reordering in edit mode: drag a tile onto another, or Alt+arrows.
   const DRAG_THRESHOLD_PX = 4;
@@ -108,7 +93,7 @@
   // Section titles and their actions sit on the backdrop too.
   const pill = "rounded-lg border border-surface-3/60 panel px-3 py-1";
   const tileShape = "flex h-full flex-col items-center gap-2 rounded-2xl px-2 pb-3 pt-3.5";
-  const tile = `pin-tile ${tileShape}`;
+  const tile = `${tileShape} border border-surface-3/60 panel shadow-sm hover:border-accent-soft hover:bg-surface-2/60`;
 </script>
 
 <div class="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
@@ -226,14 +211,13 @@
                 class="{tile} cursor-grab touch-none select-none {dragged
                   ? 'scale-105 cursor-grabbing shadow-2xl'
                   : 'transition-transform'} {drag?.over === module.id ? 'scale-95 ring-2 ring-accent' : ''}"
-                style={hueStyle(module)}
                 onpointerdown={(event) => startDrag(event, module.id)}
                 onpointermove={moveDrag}
                 onpointerup={endDrag}
                 onpointercancel={() => (drag = null)}
                 onkeydown={(event) => onTileKey(event, module.id, index)}
               >
-                <span class="pin-glyph grid size-11 place-items-center rounded-xl">
+                <span class="grid size-11 place-items-center rounded-xl bg-surface-2/60 text-accent">
                   <ModuleIcon name={module.icon} class="size-6" />
                 </span>
                 <span class="line-clamp-2 text-center text-[0.8rem] font-medium leading-tight text-ink">{name}</span>
@@ -251,9 +235,8 @@
               <a
                 href="/{module.id}"
                 class="{tile} outline-none transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-accent"
-                style={hueStyle(module)}
               >
-                <span class="pin-glyph grid size-11 place-items-center rounded-xl">
+                <span class="grid size-11 place-items-center rounded-xl bg-surface-2/60 text-accent">
                   <ModuleIcon name={module.icon} class="size-6" />
                 </span>
                 <span class="line-clamp-2 text-center text-[0.8rem] font-medium leading-tight text-ink">{name}</span>
