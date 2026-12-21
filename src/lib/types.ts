@@ -1657,6 +1657,28 @@ export interface WallpaperConfiguration {
   packages: WallpaperPackage[];
 }
 
+/** What a wallpaper import reads: a package folder, a video file or a Wallpaper Engine project. */
+export type WallpaperSource = "folder" | "video" | "wallpaperEngine";
+
+/** Bytes copied by a running wallpaper import; `total` is null for folders. */
+export interface WallpaperImportProgress {
+  copied: number;
+  total: number | null;
+}
+
+/** Wallpaper Engine project type; only video and web can be imported. */
+export type WorkshopKind = "video" | "web" | "scene" | "application" | "unknown";
+
+/** A Wallpaper Engine project found in a Steam library. */
+export interface WorkshopProject {
+  path: string;
+  title: string;
+  kind: WorkshopKind;
+  hasPreview: boolean;
+  /** It declares settings Wallpaper Engine would pass in; WinKnife shows the defaults. */
+  usesProperties: boolean;
+}
+
 export type TaskbarMode = "normal" | "clear" | "opaque" | "blur" | "acrylic";
 
 export interface TaskbarSettings {

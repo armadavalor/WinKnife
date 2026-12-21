@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Video wallpaper</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000 }
+  video { display: block; width: 100%; height: 100%; object-fit: cover }
+</style>
+<body>
+<video src="{{VIDEO}}" autoplay muted loop playsinline disablepictureinpicture disableremoteplayback></video>
+<script>
+  // Plain <video> keeps WebView2's hardware decode path; nothing draws it to a canvas.
+  const video = document.querySelector("video");
+  let paused = false;
+  function sync() {
+    if (paused || document.hidden) video.pause();
+    else video.play().catch(() => {});
+  }
+  addEventListener("winknife:pause", () => { paused = true; sync(); });
+  addEventListener("winknife:resume", () => { paused = false; sync(); });
+  document.addEventListener("visibilitychange", sync);
+  // WebView2 can pause a muted, video-only element on its own (start-up under
+  // the desktop, a decoder hiccup); try again unless WinKnife asked for it.
+  video.addEventListener("pause", () => setTimeout(sync, 1000));
+</script>
+</body>
+</html>
