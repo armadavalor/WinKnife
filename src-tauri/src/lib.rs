@@ -460,6 +460,8 @@ fn application_commands<R: tauri::Runtime>(
         commands::wallpaper_unlist,
         commands::wallpaper_set_layout,
         commands::wallpaper_thumbnail,
+        commands::wallpaper_workshop_list,
+        commands::wallpaper_workshop_preview,
         commands::dashboard_summary,
         commands::start_scan,
         commands::cancel_scan,

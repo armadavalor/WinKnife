@@ -134,6 +134,15 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             command: "wallpaper_unlist",
             args: json!({ "id": "pilot" }),
         },
+        // Read-only: lists Steam's Wallpaper Engine folders, writes nothing.
+        Probe {
+            command: "wallpaper_workshop_list",
+            args: json!({}),
+        },
+        Probe {
+            command: "wallpaper_workshop_preview",
+            args: json!({ "path": &root }),
+        },
         Probe {
             command: "dashboard_summary",
             args: json!({}),

@@ -4500,7 +4500,25 @@ pub fn wallpaper_save<R: Runtime>(
     })
 }
 
-/// Copy a local wallpaper package into the library.
+/// What a wallpaper import copies: a package folder, one video file, or a
+/// Wallpaper Engine project folder.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WallpaperSource {
+    Folder,
+    Video,
+    WallpaperEngine,
+}
+
+/// Progress of a running wallpaper import, sent as `wallpaper:import-progress`.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct WallpaperImportProgress {
+    pub copied: u64,
+    pub total: Option<u64>,
+}
+
+/// Copy a local wallpaper package, video or Wallpaper Engine project into the
+/// library, reporting progress while large files copy.
 ///
 /// # Errors
 /// Returns an error when validation, copying or saving fails.
@@ -4510,6 +4528,7 @@ pub async fn wallpaper_import<R: Runtime>(
     db: State<'_, Arc<Database>>,
     services: State<'_, Services>,
     source: PathBuf,
+    kind: Option<WallpaperSource>,
 ) -> Result<wallpaper::Configuration, ApiError> {
     guarded_async("wallpaper_import", async move {
         let data_dir = app
@@ -4519,13 +4538,58 @@ pub async fn wallpaper_import<R: Runtime>(
         let db = Arc::clone(db.inner());
         let quarantine = services.quarantine.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            wallpaper::import(&db, &quarantine, &data_dir, &source)
+            const STEP: u64 = 8 * 1024 * 1024;
+            let mut reported = 0;
+            let mut progress = |copied: u64, total: Option<u64>| {
+                if copied >= reported + STEP || Some(copied) == total {
+                    reported = copied;
+                    let _ = tauri::Emitter::emit(
+                        &app,
+                        "wallpaper:import-progress",
+                        WallpaperImportProgress { copied, total },
+                    );
+                }
+            };
+            match kind.unwrap_or(WallpaperSource::Folder) {
+                WallpaperSource::Folder => {
+                    wallpaper::import(&db, &quarantine, &data_dir, &source, &mut progress)
+                }
+                WallpaperSource::Video => {
+                    wallpaper::import_video(&db, &quarantine, &data_dir, &source, &mut progress)
+                }
+                WallpaperSource::WallpaperEngine => {
+                    wallpaper::workshop::import(&db, &quarantine, &data_dir, &source, &mut progress)
+                }
+            }
         })
         .await
         .map_err(|err| CoreError::Io(std::io::Error::other(err.to_string())))?
         .map_err(ApiError::from)
     })
     .await
+}
+
+/// Wallpaper Engine projects found in this machine's Steam libraries.
+///
+/// # Errors
+/// Never fails today; folders that cannot be read are skipped.
+#[tauri::command(async)]
+pub fn wallpaper_workshop_list() -> Result<Vec<wallpaper::workshop::Project>, ApiError> {
+    guarded("wallpaper_workshop_list", || {
+        let projects = wallpaper::workshop::list();
+        Ok(projects)
+    })
+}
+
+/// A Wallpaper Engine project's preview image, or `None` when it has none.
+///
+/// # Errors
+/// Returns an error when the folder is not a readable project.
+#[tauri::command(async)]
+pub fn wallpaper_workshop_preview(path: PathBuf) -> Result<Option<Vec<u8>>, ApiError> {
+    guarded("wallpaper_workshop_preview", || {
+        Ok(wallpaper::workshop::preview(&path)?)
+    })
 }
 
 /// A listed package's `thumbnail.jpg` bytes, or `None` when it has none.

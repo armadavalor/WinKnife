@@ -91,8 +91,11 @@ import type {
   AppsList,
   SignerInfo,
   WallpaperConfiguration,
+  WallpaperImportProgress,
   WallpaperLayout,
   WallpaperPreferences,
+  WallpaperSource,
+  WorkshopProject,
 } from "$lib/types";
 import { isApiError } from "$lib/types";
 
@@ -160,6 +163,7 @@ export const EVENTS = {
   repairOutput: "repair:output",
   updateProgress: "update:progress",
   closeRequested: "window:close-requested",
+  wallpaperImportProgress: "wallpaper:import-progress",
 } as const;
 
 /* -------------------------------------------------------------------------
@@ -878,6 +882,13 @@ export async function pickFiles(): Promise<string[]> {
   return normalisePicked(picked);
 }
 
+/** Native picker for one video wallpaper. Resolves to `null` when cancelled. */
+export async function pickVideo(): Promise<string | null> {
+  const filters = [{ name: "Video", extensions: ["mp4", "webm", "mov"] }];
+  const picked = await openDialog({ multiple: false, directory: false, filters });
+  return normalisePicked(picked)[0] ?? null;
+}
+
 /** Native picker for one folder. Resolves to `[]` when cancelled. */
 export async function pickFolder(): Promise<string[]> {
   const picked = await openDialog({ multiple: false, directory: true });
@@ -1041,8 +1052,26 @@ export function wallpaperSave(preferences: WallpaperPreferences): Promise<Wallpa
   return invoke<WallpaperConfiguration>("wallpaper_save", { preferences });
 }
 
-export function wallpaperImport(source: string): Promise<WallpaperConfiguration> {
-  return invoke<WallpaperConfiguration>("wallpaper_import", { source });
+/** Copy a package folder, a video file or a Wallpaper Engine project into the library. */
+export function wallpaperImport(source: string, kind: WallpaperSource = "folder"): Promise<WallpaperConfiguration> {
+  return invoke<WallpaperConfiguration>("wallpaper_import", { source, kind });
+}
+
+/** Subscribe to wallpaper import progress. Resolves with the unsubscribe function. */
+export function onWallpaperImportProgress(
+  handler: (payload: WallpaperImportProgress) => void,
+): Promise<UnlistenFn> {
+  return subscribe(EVENTS.wallpaperImportProgress, handler);
+}
+
+/** Wallpaper Engine projects in this machine's Steam libraries. */
+export function wallpaperWorkshopList(): Promise<WorkshopProject[]> {
+  return invoke<WorkshopProject[]>("wallpaper_workshop_list");
+}
+
+/** A Wallpaper Engine project's preview image bytes, or null. */
+export function wallpaperWorkshopPreview(path: string): Promise<number[] | null> {
+  return invoke<number[] | null>("wallpaper_workshop_preview", { path });
 }
 
 export function wallpaperUnlist(id: string): Promise<WallpaperConfiguration> {

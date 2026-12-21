@@ -1,23 +1,38 @@
 <!--
   Live wallpaper settings as one card: on/off, a preview of the chosen
-  package, the package list behind "Change wallpaper", frame rate, battery
-  pause and start-with-Windows. Used by /wallpaper and by /desktop.
+  package, the package list behind "Change wallpaper" (with video, folder and
+  Wallpaper Engine import), frame rate, battery pause and start-with-Windows.
+  Used by /wallpaper and by /desktop.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
 
   import {
+    onWallpaperImportProgress,
     pickFolder,
+    pickVideo,
     wallpaperGet,
     wallpaperImport,
     wallpaperSave,
     wallpaperSetLayout,
     wallpaperUnlist,
+    wallpaperWorkshopList,
+    wallpaperWorkshopPreview,
   } from "$lib/api";
+  import { formatBytes } from "$lib/format";
   import Icon from "$lib/components/Icon.svelte";
+  import ProgressBar from "$lib/components/ProgressBar.svelte";
   import StartWithWindows from "$lib/components/StartWithWindows.svelte";
   import { t } from "$lib/i18n";
-  import type { WallpaperConfiguration, WallpaperLayout, WallpaperPreferences } from "$lib/types";
+  import {
+    isApiError,
+    type WallpaperConfiguration,
+    type WallpaperImportProgress,
+    type WallpaperLayout,
+    type WallpaperPreferences,
+    type WallpaperSource,
+    type WorkshopProject,
+  } from "$lib/types";
   import { wallpaperThumbnailUrl } from "$lib/wallpaperThumbnail";
 
   const frameRates = [15, 20, 30] as const;
@@ -27,6 +42,12 @@
   let failed = $state(false);
   let choosing = $state(false);
   let thumbnail = $state<string | null>(null);
+  let copying = $state<WallpaperImportProgress | null>(null);
+  let importError = $state<string | null>(null);
+  let notice = $state<string | null>(null);
+  let engineOpen = $state(false);
+  let engineProjects = $state<WorkshopProject[] | null>(null);
+  let previews = $state<Record<string, string>>({});
 
   const selected = $derived(config?.packages.find((pack) => pack.id === config?.preferences.packageId));
 
@@ -67,12 +88,60 @@
     void update(() => wallpaperSave(preferences));
   }
 
-  function addFolder() {
-    void update(async () => {
-      const [source] = await pickFolder();
-      return source ? wallpaperImport(source) : undefined;
-    });
+  async function runImport(kind: WallpaperSource, source: string | undefined | null, web = false) {
+    if (!source || busy) return;
+    busy = true;
+    failed = false;
+    importError = notice = null;
+    copying = { copied: 0, total: null };
+    const stop = await onWallpaperImportProgress((progress) => (copying = progress));
+    try {
+      config = await wallpaperImport(source, kind);
+      if (web) notice = t("wallpaper.engineWebNotice");
+      engineOpen = false;
+    } catch (error) {
+      // Import refusals arrive as I/O errors; the reason after the prefix is what helps.
+      importError = isApiError(error) ? error.message.replace(/^i\/o error: /, "") : t("wallpaper.error");
+    } finally {
+      stop();
+      copying = null;
+      busy = false;
+    }
   }
+
+  async function addFolder() {
+    const [source] = await pickFolder();
+    await runImport("folder", source);
+  }
+
+  async function addVideo() {
+    await runImport("video", await pickVideo());
+  }
+
+  async function chooseEngineFolder() {
+    const [source] = await pickFolder();
+    await runImport("wallpaperEngine", source);
+  }
+
+  function supported(project: WorkshopProject): boolean {
+    return project.kind === "video" || project.kind === "web";
+  }
+
+  async function openEngine() {
+    engineOpen = !engineOpen;
+    if (!engineOpen || engineProjects) return;
+    try {
+      engineProjects = await wallpaperWorkshopList();
+    } catch {
+      engineProjects = [];
+    }
+    for (const project of engineProjects.filter((item) => item.hasPreview)) {
+      const bytes = await wallpaperWorkshopPreview(project.path).catch(() => null);
+      if (bytes) previews[project.path] = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
+    }
+  }
+
+  $effect(() => () => Object.values(previews).forEach((url) => URL.revokeObjectURL(url)));
 
   onMount(() => {
     void update(wallpaperGet);
@@ -175,13 +244,106 @@
       </fieldset>
     </div>
 
+    <div class="flex flex-col gap-1 text-sm text-ink">
+      <p class="font-semibold">{t("wallpaper.help")}</p>
+      <details class="text-ink-muted">
+        <summary class="w-fit cursor-pointer rounded-md text-accent outline-none focus-visible:outline-2 focus-visible:outline-accent">
+          {t("wallpaper.details")}
+        </summary>
+        <ul class="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-xs">
+          <li>{t("wallpaper.helpVideo")}</li>
+          <li>{t("wallpaper.helpFolder")}</li>
+          <li>{t("wallpaper.helpEngine")}</li>
+          <li>{t("wallpaper.helpLayout")}</li>
+          <li>{t("wallpaper.helpPause")}</li>
+        </ul>
+      </details>
+    </div>
+
+    {#if copying}
+      <ProgressBar
+        label={copying.total
+          ? t("wallpaper.copying", { copied: formatBytes(copying.copied), total: formatBytes(copying.total) })
+          : t("wallpaper.copyingFolder", { copied: formatBytes(copying.copied) })}
+        pct={copying.total ? (copying.copied / copying.total) * 100 : null}
+      />
+    {/if}
+    {#if importError}
+      <p role="alert" class="rounded-lg border border-risk-review/40 bg-surface-2 px-3 py-2 text-sm text-risk-review">
+        {t("wallpaper.importFailed", { reason: importError })}
+      </p>
+    {/if}
+    {#if notice}
+      <p role="status" class="rounded-lg border border-surface-3 bg-surface-2 px-3 py-2 text-sm text-ink">{notice}</p>
+    {/if}
+
     {#if choosing}
       <fieldset id="wallpaper-packages" disabled={busy} class="flex flex-col gap-1 border-t border-surface-3 pt-4">
         <legend class="sr-only">{t("wallpaper.packages")}</legend>
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h3 class="text-sm font-semibold text-ink">{t("wallpaper.packages")}</h3>
-          <button class="btn-secondary" type="button" onclick={addFolder}>{t("wallpaper.add")}</button>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn-secondary" type="button" onclick={addVideo}>{t("wallpaper.addVideo")}</button>
+            <button class="btn-secondary" type="button" onclick={addFolder}>{t("wallpaper.add")}</button>
+            <button
+              class="btn-secondary"
+              type="button"
+              aria-expanded={engineOpen}
+              aria-controls="wallpaper-engine"
+              onclick={openEngine}
+            >{t("wallpaper.importEngine")}</button>
+          </div>
         </div>
+        {#if engineOpen}
+          <div id="wallpaper-engine" class="my-2 flex flex-col gap-3 rounded-xl border border-surface-3 bg-surface-2 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h4 class="text-sm font-semibold text-ink">{t("wallpaper.engineTitle")}</h4>
+              <div class="flex gap-2">
+                <button class="btn-secondary" type="button" onclick={chooseEngineFolder}>
+                  {t("wallpaper.engineChooseFolder")}
+                </button>
+                <button class="btn-ghost" type="button" onclick={() => (engineOpen = false)}>
+                  {t("wallpaper.engineClose")}
+                </button>
+              </div>
+            </div>
+            {#if engineProjects === null}
+              <p class="text-xs text-ink-muted">{t("wallpaper.engineLoading")}</p>
+            {:else if engineProjects.length === 0}
+              <p class="text-xs text-ink-muted">{t("wallpaper.engineNone")}</p>
+            {:else}
+              <ul class="grid max-h-96 gap-2 overflow-y-auto sm:grid-cols-2">
+                {#each engineProjects as project (project.path)}
+                  <li class="flex gap-3 rounded-lg border border-surface-3 bg-surface-1 p-2">
+                    <div class="aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-surface-2">
+                      {#if previews[project.path]}
+                        <img src={previews[project.path]} alt="" class="size-full object-cover" />
+                      {/if}
+                    </div>
+                    <div class="flex min-w-0 flex-1 flex-col gap-1 text-xs">
+                      <p class="truncate text-sm font-medium text-ink" title={project.title}>{project.title}</p>
+                      <p class="text-ink-muted">{t(`wallpaper.engineKind.${project.kind}`)}</p>
+                      {#if supported(project)}
+                        {#if project.usesProperties}
+                          <p class="text-ink-muted">{t("wallpaper.engineProperties")}</p>
+                        {/if}
+                        <button
+                          class="btn-secondary mt-auto w-fit"
+                          type="button"
+                          onclick={() => runImport("wallpaperEngine", project.path, project.kind === "web")}
+                        >{t("wallpaper.engineImport")}</button>
+                      {:else}
+                        <p class="text-risk-review">
+                          {t(`wallpaper.engineUnsupported.${project.kind === "scene" || project.kind === "application" ? project.kind : "unknown"}`)}
+                        </p>
+                      {/if}
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {/if}
         <p class="text-xs text-ink-muted">{t("wallpaper.layoutHint")}</p>
         {#each config.packages as pack (pack.id)}
           <div class="flex flex-wrap items-center gap-4 border-t border-surface-2 py-2.5">
