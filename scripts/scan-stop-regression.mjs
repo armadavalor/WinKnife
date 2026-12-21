@@ -25,6 +25,7 @@ globalThis.__scanApi = {
   treemapCached() { return Promise.resolve(null); },
   treemapChildren() { return Promise.resolve(null); },
   treemapDrives() { return Promise.resolve([]); },
+  pickFolder() { return Promise.resolve([]); },
   execute() { return Promise.reject(new Error('not under test')); },
   setFolderKeepRule() { return Promise.reject(new Error('not under test')); },
   ignoreFolderGroup() { return Promise.reject(new Error('not under test')); },

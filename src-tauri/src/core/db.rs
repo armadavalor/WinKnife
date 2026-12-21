@@ -53,6 +53,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "tweak_undo",
         sql: include_str!("../../migrations/005_tweak_undo.sql"),
     },
+    Migration {
+        version: 6,
+        name: "treemap_categories",
+        sql: include_str!("../../migrations/006_treemap_categories.sql"),
+    },
 ];
 
 /// The schema version the current build expects.
