@@ -113,7 +113,7 @@
         <ul class="flex flex-col gap-2">
           {#each dns.adapters as adapter (adapter.index)}
             {@const last = lastChange(adapter.index)}
-            <li class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-4">
+            <li class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-4">
               <div class="min-w-0">
                 <p class="font-medium">{adapter.name}</p>
                 <p class="mt-1 select-text font-mono text-xs text-ink-muted">

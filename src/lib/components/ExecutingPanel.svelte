@@ -16,7 +16,7 @@
   let { tracker }: Props = $props();
 </script>
 
-<section class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
+<section class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6">
   <div class="flex items-center gap-3">
     <p class="flex-1 text-sm">{t("cleaner.executing")}</p>
     <button

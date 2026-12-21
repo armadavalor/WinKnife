@@ -322,6 +322,34 @@ body {
   }
 }
 
+/*
+ * Frosted card: every page-level card and panel. Settings > Panel opacity sets
+ * --panel-alpha, so the slider reaches all of them. Border and radius stay with
+ * the caller. Dialogs, menus, inputs and coloured notices keep solid fills.
+ */
+@utility panel {
+  background-color: color-mix(in oklch, var(--color-surface-1) var(--panel-alpha, 80%), transparent);
+  backdrop-filter: blur(24px);
+}
+
+/*
+ * Text placed straight on the engraved sky (page titles, pinned tool labels).
+ * That sky is dark in every theme, so such text goes light with a dark halo,
+ * like desktop icon labels. Other backdrops follow the theme's ink.
+ */
+[data-sky="halftone"] .on-sky {
+  color: oklch(96% 0.015 90);
+  text-shadow:
+    0 1px 2px oklch(0% 0 0 / 0.7),
+    0 0 10px oklch(0% 0 0 / 0.45);
+}
+[data-sky="halftone"] .on-sky button {
+  color: inherit;
+}
+[data-sky="halftone"] .on-sky [role="tooltip"] {
+  text-shadow: none;
+}
+
 /* Buttons: one look per role, used by every route. */
 @utility btn-base {
   display: inline-flex;

@@ -437,7 +437,7 @@
       {/if}
     </section>
 
-    <section class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-4">
+    <section class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-4">
       <div class="flex flex-wrap items-center gap-2">
         <div class="relative min-w-56 flex-1">
           <Icon name="search" class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-faint" />
@@ -642,7 +642,7 @@
       {/if}
     </section>
 
-    <details class="rounded-xl border border-surface-2 bg-surface-1 p-4" bind:open={diffOpen}>
+    <details class="rounded-xl border border-surface-3/60 panel p-4" bind:open={diffOpen}>
       <summary class="cursor-pointer text-sm font-medium">{t("hosts.diffTitle")}</summary>
       {#if diffOpen}
         {#if changed && preview && fresh}
@@ -657,7 +657,7 @@
       {/if}
     </details>
 
-    <details class="rounded-xl border border-surface-2 bg-surface-1 p-4" bind:open={textOpen}>
+    <details class="rounded-xl border border-surface-3/60 panel p-4" bind:open={textOpen}>
       <summary class="cursor-pointer text-sm font-medium">{t("hosts.advancedText")}</summary>
       {#if textOpen}
         <textarea
@@ -673,7 +673,7 @@
       {/if}
     </details>
 
-    <section bind:this={backupsEl} class="flex scroll-mt-4 flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section bind:this={backupsEl} class="flex scroll-mt-4 flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6">
       <span class="text-xs font-medium uppercase tracking-wider text-ink-faint">
         {t("hosts.backupsTitle")}
       </span>
@@ -712,7 +712,7 @@
       </details>
     </section>
 
-    <section class="flex flex-col items-start gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col items-start gap-3 rounded-xl border border-surface-3/60 panel p-6">
       <span class="text-xs font-medium uppercase tracking-wider text-ink-faint">
         {t("hosts.fileLabel")}
       </span>

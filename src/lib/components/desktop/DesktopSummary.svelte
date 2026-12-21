@@ -92,7 +92,7 @@
     "flex min-w-0 items-center gap-3 rounded-xl p-2 outline-none transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent";
 </script>
 
-<div class="grid items-center gap-2 rounded-2xl border border-surface-3 bg-surface-1 p-3 shadow-sm md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.4fr)]">
+<div class="grid items-center gap-2 rounded-2xl border border-surface-3/60 panel p-3 shadow-sm md:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,1.4fr)]">
   <a href="/desktop#wallpaper" class={partClass}>
     <span class="grid h-14 w-24 shrink-0 place-items-center overflow-hidden rounded-lg border border-surface-3 bg-surface-2">
       {#if thumbnail}

@@ -113,7 +113,7 @@
     </p>
   {/if}
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <h2 class="text-sm font-semibold">{t("scheduledScan.scheduleTitle")}</h2>
     <div class="flex flex-wrap items-end gap-4 text-sm">
       <label class="flex flex-col gap-1">
@@ -189,7 +189,7 @@
     </div>
   </section>
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <h2 class="text-sm font-semibold">{t("scheduledScan.lastTitle")}</h2>
     {#if report}
       <p class="text-sm text-ink-muted">

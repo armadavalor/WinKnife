@@ -151,7 +151,7 @@
 
   {#if store.step === "idle"}
     <section
-      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-2 bg-surface-1 p-5"
+      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-3/60 panel p-5"
       aria-label={lastScan ? t("cleaner.previousScan") : undefined}
     >
       {#if lastScan}
@@ -178,7 +178,7 @@
   {:else if store.step === "scanning"}
     {@const total = store.itemsTotal}
     {@const label = total === null ? t("cleaner.scanning") : t("cleaner.analyzing")}
-    <section class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6">
       <div class="flex items-center gap-3">
         <p class="flex-1 text-sm" role="status">{label}</p>
         <button
@@ -207,7 +207,7 @@
     <ExecutingPanel tracker={store.exec} />
   {:else if store.step === "done" && store.report}
     {@const stopped = stopSummary(store.report.items)}
-    <section class="flex flex-col items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col items-start gap-4 rounded-xl border border-surface-3/60 panel p-6">
       <h2 class="text-lg font-semibold tracking-tight">
         {t("cleaner.doneTitle")}
       </h2>
@@ -257,7 +257,7 @@
       </div>
     </section>
   {:else if store.step === "review" && store.summary}
-    <section class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-2 bg-surface-1 px-5 py-4">
+    <section class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-3/60 panel px-5 py-4">
       <p class="flex-1 text-sm leading-relaxed">
         {t("cleaner.summary", {
           safe: formatBytes(store.summary.safeBytes),

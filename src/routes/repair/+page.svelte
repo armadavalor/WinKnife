@@ -127,7 +127,7 @@
   {#if tools === null}
     {#if !error}<LoadingNote text={t("repair.loading")} />{/if}
   {:else}
-    <section class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6">
       <p class="text-sm leading-relaxed text-ink-muted">{t("repair.intro")}</p>
       <ul class="flex flex-col divide-y divide-surface-2">
         {#each tools as info (info.tool)}
@@ -157,7 +157,7 @@
     </section>
 
     {#if running !== null || lines.length > 0 || outcome}
-      <section class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
+      <section class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6">
         <div class="flex items-center gap-2">
           <span class="flex-1 text-xs font-medium uppercase tracking-wider text-ink-faint">
             {t("repair.outputLabel")}

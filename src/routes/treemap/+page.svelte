@@ -560,7 +560,7 @@
 
   const tile =
     "flex w-44 flex-col gap-1.5 rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed";
-  const tileIdle = "border-surface-3 bg-surface-1 hover:border-accent-soft hover:bg-surface-2";
+  const tileIdle = "border-surface-3/60 panel hover:border-accent-soft hover:bg-surface-2";
   const tileOn = "border-accent bg-surface-2";
 </script>
 
@@ -571,7 +571,7 @@
     <p class="text-sm text-ink-faint">{t("treemap.loadingDrives")}</p>
   {:else if store.status === "error"}
     <div
-      class="flex flex-col items-start gap-3 rounded-2xl border border-surface-3 bg-surface-1 p-5"
+      class="flex flex-col items-start gap-3 rounded-2xl border border-surface-3/60 panel p-5"
     >
       <p class="text-sm">{t("treemap.drivesError")}</p>
       {#if store.error}
@@ -629,7 +629,7 @@
       {/if}
       <button
         type="button"
-        class="{tile} items-center justify-center border-dashed border-surface-3 bg-surface-1 text-sm text-ink-muted hover:border-accent-soft hover:text-ink"
+        class="{tile} items-center justify-center border-dashed border-surface-3 panel text-sm text-ink-muted hover:border-accent-soft hover:text-ink"
         disabled={store.scanning}
         onclick={() => store.chooseFolder()}
       >
@@ -638,7 +638,7 @@
     </section>
 
     <!-- Summary first; details on click -->
-    <section class="flex flex-col gap-3 rounded-2xl border border-surface-3 bg-surface-1 p-5 shadow-sm">
+    <section class="flex flex-col gap-3 rounded-2xl border border-surface-3/60 panel p-5 shadow-sm">
       <div class="flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -776,7 +776,7 @@
       <div bind:this={box} class="relative min-h-0">
         {#if !store.level}
           <div
-            class="flex h-full flex-col justify-center rounded-2xl border border-surface-3 bg-surface-1"
+            class="flex h-full flex-col justify-center rounded-2xl border border-surface-3/60 panel"
           >
             <EmptyState message={t("treemap.empty")}>
               {#snippet action()}
@@ -794,7 +794,7 @@
           </div>
         {:else if store.level.children.length === 0}
           <div
-            class="flex h-full items-center justify-center rounded-2xl border border-surface-3 bg-surface-1 p-8"
+            class="flex h-full items-center justify-center rounded-2xl border border-surface-3/60 panel p-8"
           >
             <p class="text-sm text-ink-faint">
               {store.level.readable
@@ -891,7 +891,7 @@
       <!-- Side panel: the block in question, then the biggest ones here -->
       {#if store.level}
       <aside
-        class="flex min-h-0 flex-col gap-4 overflow-y-auto rounded-2xl border border-surface-3 bg-surface-1 p-4 shadow-sm"
+        class="flex min-h-0 flex-col gap-4 overflow-y-auto rounded-2xl border border-surface-3/60 panel p-4 shadow-sm"
       >
         {#if inspected && inspected.path !== ""}
           {@const tint = tintOf(inspected)}
@@ -1008,7 +1008,7 @@
 
     <!-- Tagged files: review, prune, then one confirmed move to quarantine -->
     <section
-      class="flex flex-col gap-3 rounded-2xl border border-surface-3 bg-surface-1 p-4"
+      class="flex flex-col gap-3 rounded-2xl border border-surface-3/60 panel p-4"
       aria-labelledby="tagged-title"
     >
       <div class="flex flex-wrap items-center gap-3">

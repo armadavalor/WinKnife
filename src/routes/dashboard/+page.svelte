@@ -37,15 +37,13 @@
 
   const pinned = $derived(pinnedModules(moduleStore.modules, pinnedModulesStore.ids));
   const unpinned = $derived(moduleStore.modules.filter((m) => !pinnedModulesStore.ids.includes(m.id)));
-  let picking = $state(false);
   let editing = $state(false);
 
-  const glass =
-    "rounded-2xl border border-surface-3/60 bg-surface-1/[var(--panel-alpha,60%)] backdrop-blur-xl";
-  // Pinned tools sit on the animated backdrop; an opaque card keeps their text readable.
-  const solid = "rounded-2xl border border-surface-3 bg-surface-1 shadow-sm";
+  const glass = "rounded-2xl border border-surface-3/60 panel";
   // Section titles and their actions sit on the backdrop too.
-  const pill = "rounded-lg border border-surface-3 bg-surface-1 px-3 py-1";
+  const pill = "rounded-lg border border-surface-3/60 panel px-3 py-1";
+  const iconControl =
+    "rounded-md p-0.5 text-ink-muted outline-none hover:bg-surface-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40";
 </script>
 
 <div class="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
@@ -111,16 +109,13 @@
 
   <!-- The Desktop page at a glance; each part opens its card -->
   <section class="flex flex-col gap-3" aria-labelledby="dashboard-desktop">
-    <div class="flex items-center justify-between gap-4">
-      <h2 id="dashboard-desktop" class="{pill} text-lg font-semibold text-ink">{t("nav.desktop")}</h2>
+    <h2 id="dashboard-desktop" class="self-start text-lg font-semibold text-ink">
       <a
         href="/desktop"
-        class="flex items-center gap-1.5 {pill} text-sm font-medium text-accent outline-none hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+        class="block {pill} outline-none transition-colors hover:border-accent-soft focus-visible:outline-2 focus-visible:outline-accent"
+        >{t("nav.desktop")}</a
       >
-        {t("desktop.open")}
-        <Icon name="arrow-right" class="size-4" />
-      </a>
-    </div>
+    </h2>
     <DesktopSummary />
   </section>
 
@@ -130,7 +125,7 @@
       <h2 id="dashboard-pinned" class="{pill} text-lg font-semibold text-ink">{t("dashboard.pinned")}</h2>
       <button
         type="button"
-        class="btn-outline gap-1.5 bg-surface-1"
+        class="btn-outline panel gap-1.5"
         aria-pressed={editing}
         onclick={() => (editing = !editing)}
       >
@@ -141,24 +136,24 @@
     {#if moduleStore.status === "loading" || moduleStore.status === "idle"}
       <LoadingNote text={t("dashboard.loading")} />
     {:else}
-      <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <ul class="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
         {#each pinned as module, index (module.id)}
           {@const name = tModuleName(module.id, module.name)}
           <li class="relative">
             <a
               href="/{module.id}"
-              class="flex min-h-16 items-center gap-3 {solid} px-4 py-3 {editing ? 'pr-24' : ''} outline-none transition-colors hover:border-accent/40 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
+              class="flex flex-col items-center gap-2 rounded-2xl px-2 pb-2 {editing ? 'pt-9' : 'pt-3'} outline-none transition-colors hover:bg-surface-1/40 focus-visible:outline-2 focus-visible:outline-accent"
             >
-              <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-accent/10">
-                <ModuleIcon name={module.icon} class="size-5 text-accent" />
+              <span class="grid size-14 place-items-center rounded-2xl border border-surface-3/60 panel shadow-sm">
+                <ModuleIcon name={module.icon} class="size-7 text-accent" />
               </span>
-              <span class="min-w-0 truncate text-sm font-semibold text-ink">{name}</span>
+              <span class="line-clamp-2 text-center text-sm font-medium leading-tight text-ink on-sky">{name}</span>
             </a>
             {#if editing}
-              <div class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+              <div class="absolute inset-x-0 top-0 flex justify-between rounded-lg border border-surface-3/60 panel">
                 <button
                   type="button"
-                  class="rounded-md p-1 text-ink-muted outline-none hover:bg-surface-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+                  class={iconControl}
                   aria-label={t("dashboard.moveEarlier", { name })}
                   title={t("dashboard.moveEarlier", { name })}
                   disabled={index === 0}
@@ -168,7 +163,16 @@
                 </button>
                 <button
                   type="button"
-                  class="rounded-md p-1 text-ink-muted outline-none hover:bg-surface-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
+                  class={iconControl}
+                  aria-label={t("dashboard.unpin", { name })}
+                  title={t("dashboard.unpin", { name })}
+                  onclick={() => pinnedModulesStore.toggle(module.id)}
+                >
+                  <Icon name="x" class="size-4" />
+                </button>
+                <button
+                  type="button"
+                  class={iconControl}
                   aria-label={t("dashboard.moveLater", { name })}
                   title={t("dashboard.moveLater", { name })}
                   disabled={index === pinned.length - 1}
@@ -176,40 +180,15 @@
                 >
                   <Icon name="chevron-right" class="size-4" />
                 </button>
-                <button
-                  type="button"
-                  class="rounded-md p-1 text-ink-muted outline-none hover:bg-surface-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-                  aria-label={t("dashboard.unpin", { name })}
-                  title={t("dashboard.unpin", { name })}
-                  onclick={() => pinnedModulesStore.toggle(module.id)}
-                >
-                  <Icon name="x" class="size-4" />
-                </button>
               </div>
             {/if}
           </li>
         {/each}
-        <li>
-          <button
-            type="button"
-            class="flex h-full min-h-16 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-surface-3 bg-surface-1 px-4 py-3 text-sm font-medium text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-            aria-haspopup="dialog"
-            aria-expanded={picking}
-            onclick={() => (picking = !picking)}
-          >
-            <span aria-hidden="true">+</span>
-            {t("dashboard.addTool")}
-          </button>
-        </li>
       </ul>
-      {#if picking}
-        <div
-          class="{glass} p-4"
-          role="dialog"
-          aria-label={t("dashboard.addTool")}
-          tabindex="-1"
-          onkeydown={(e) => e.key === "Escape" && (picking = false)}
-        >
+      {#if editing}
+        <!-- Adding pins lives in edit mode: the tools not pinned yet -->
+        <div class="{glass} p-4" role="group" aria-label={t("dashboard.addTool")}>
+          <p class="mb-2 text-xs uppercase tracking-wider text-ink-faint">{t("dashboard.addTool")}</p>
           {#if unpinned.length === 0}
             <p class="text-sm text-ink-faint">{t("dashboard.allPinned")}</p>
           {:else}
@@ -228,9 +207,6 @@
               {/each}
             </ul>
           {/if}
-          <button type="button" class="btn-secondary mt-3" onclick={() => (picking = false)}>
-            {t("dashboard.done")}
-          </button>
         </div>
       {/if}
     {/if}
