@@ -16,10 +16,12 @@
 
   const CELL_DOTS = 12; // CSS pixels per grid cell
   const CELL_ASCII = 14; // fewer, larger glyphs: drawImage per cell dominates the cost
-  const FRAME_MS = 1000 / 20; // clouds drift slowly; 20 fps reads smooth and halves the cost
+  const FRAME_MS = 1000 / 20; // calm drift; 20 fps reads smooth and halves the cost
   const STILL_T = 40; // where the clouds sit in the still frame
   const RESIZE_SETTLE_MS = 180; // baking the engraving is slow: wait for the drag to stop
   const MAX_FRAME_GAP_MS = 200; // after a stall the clouds do not jump
+  // A speed-1 cloud crosses the window in this long; the nearest (0.9) takes ~3.7 min, far banks (0.2) ~17 min.
+  const CROSS_MS = 200_000;
   // Clouds carry the picture; the sky between them stays quiet so cards read on top.
   const ALPHA: Record<CellKind, number> = { sky: 0.3, cloud: 0.6, hill: 0.5 };
   // Thin glyphs carry less ink than dots, so ASCII needs more strength to read.
@@ -141,8 +143,8 @@
   function frame(now: number): void {
     rafId = requestAnimationFrame(frame);
     if (now - last < FRAME_MS) return;
-    // Engraving drift: ~0.9 CSS px/s for the fastest layer, whatever the window width.
-    if (last > 0) offset = (offset + (Math.min(MAX_FRAME_GAP_MS, now - last) * 0.001) / Math.max(1, width)) % DRIFT_CYCLE;
+    // Engraving drift in window widths, so a cloud crosses in the same time at any window size.
+    if (last > 0) offset = (offset + Math.min(MAX_FRAME_GAP_MS, now - last) / CROSS_MS) % DRIFT_CYCLE;
     last = now;
     draw((now - start) / 1000);
   }

@@ -1,7 +1,8 @@
 <!--
-  Dashboard row for the Desktop page: wallpaper, taskbar style and the first
-  adjustable display's brightness. Each part opens its Desktop card; the
-  brightness slider works where it is.
+  Dashboard row for the Desktop page: wallpaper, taskbar style and brightness.
+  Each part opens its Desktop card; the brightness slider works where it is and,
+  with several displays, moves them all the way the brightness card's
+  "All displays together" choice says.
 -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -9,14 +10,17 @@
   import { listMonitorBrightness, taskbarStyleGet, wallpaperGet } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
   import { t } from "$lib/i18n";
+  import { groupBrightness, readSyncMode, SYNC_MODE_KEY } from "$lib/brightnessQueue";
   import { queueMonitorBrightness } from "$lib/stores/monitorBrightness";
   import type { MonitorBrightnessRow, TaskbarStatus, WallpaperConfiguration } from "$lib/types";
   import { wallpaperThumbnailUrl } from "$lib/wallpaperThumbnail";
 
   let wallpaper = $state<WallpaperConfiguration | null>(null);
   let taskbar = $state<TaskbarStatus | null>(null);
-  let monitor = $state<MonitorBrightnessRow | null>(null);
-  let brightness = $state(0);
+  let monitors = $state<MonitorBrightnessRow[]>([]);
+  let values = $state<number[]>([]);
+  /** Values when the current drag started; Keep differences moves from these. */
+  let gesture: number[] | null = null;
   let writeFailed = $state(false);
   let thumbnail = $state<string | null>(null);
   let loaded = $state(false);
@@ -26,13 +30,15 @@
   onMount(() => {
     let active = true;
     let url: string | null = null;
-    void Promise.allSettled([wallpaperGet(), taskbarStyleGet(), listMonitorBrightness()]).then(
+    // Writes queued on the Desktop page may still be running: read brightness after them.
+    const displays = queueMonitorBrightness.whenIdle().then(listMonitorBrightness);
+    void Promise.allSettled([wallpaperGet(), taskbarStyleGet(), displays]).then(
       async ([wp, tb, displays]) => {
         if (!active) return;
         wallpaper = wp.status === "fulfilled" ? wp.value : null;
         taskbar = tb.status === "fulfilled" ? tb.value : null;
-        monitor = displays.status === "fulfilled" ? (displays.value.find((d) => d.percent !== null) ?? null) : null;
-        brightness = monitor?.percent ?? 0;
+        monitors = displays.status === "fulfilled" ? displays.value.filter((d) => d.percent !== null) : [];
+        values = monitors.map((d) => d.percent ?? 0);
         loaded = true;
         const id = wallpaper?.preferences.packageId;
         const made = id ? await wallpaperThumbnailUrl(id) : null;
@@ -46,14 +52,32 @@
     };
   });
 
-  function setBrightness(value: number) {
-    if (!monitor) return;
-    brightness = value;
+  function setBrightness(position: number) {
+    gesture ??= [...values];
+    const next = groupBrightness(gesture, position, readSyncMode(localStorage.getItem(SYNC_MODE_KEY)));
     writeFailed = false;
-    queueMonitorBrightness(monitor.id, value, (applied) => {
-      if (applied === null) writeFailed = true;
+    monitors.forEach((display, index) => {
+      if (next[index] === values[index]) return;
+      queueMonitorBrightness(display.id, next[index], (applied) => {
+        if (applied === null) writeFailed = true;
+      });
     });
+    values = next;
   }
+
+  const brightnessLabel = $derived(
+    monitors.length > 1
+      ? t("desktop.brightnessAll")
+      : monitors.length === 1
+        ? t("desktop.brightnessOf", { number: monitors[0].number })
+        : t("module.monitor-brightness.name"),
+  );
+  // Every display's value, so Keep differences shows what it kept.
+  const brightnessText = $derived(
+    [...new Set(values)].length === 1
+      ? t("monitorBrightness.percent", { value: values[0] })
+      : values.map((value) => t("monitorBrightness.percent", { value })).join(" · "),
+  );
 
   const wallpaperText = $derived.by(() => {
     if (!wallpaper) return loaded ? t("desktop.unavailable") : "…";
@@ -97,25 +121,22 @@
       class="flex items-center gap-2 self-start rounded-md text-sm font-semibold text-ink outline-none hover:underline focus-visible:outline-2 focus-visible:outline-accent"
     >
       <Icon name="sun" class="size-4 shrink-0 text-accent" />
-      {monitor
-        ? t("desktop.brightnessOf", { number: monitor.number })
-        : t("module.monitor-brightness.name")}
+      {brightnessLabel}
     </a>
-    {#if monitor}
+    {#if monitors.length > 0}
       <div class="flex items-center gap-3">
         <input
           type="range"
           min="0"
           max="100"
           class="min-w-0 flex-1 accent-accent"
-          value={brightness}
-          aria-label={t("desktop.brightnessOf", { number: monitor.number })}
-          aria-valuetext={t("monitorBrightness.percent", { value: brightness })}
+          value={values[0]}
+          aria-label={brightnessLabel}
+          aria-valuetext={brightnessText}
           oninput={(event) => setBrightness(event.currentTarget.valueAsNumber)}
+          onchange={() => (gesture = null)}
         />
-        <span class="w-10 text-right text-sm tabular-nums text-ink">
-          {t("monitorBrightness.percent", { value: brightness })}
-        </span>
+        <span class="shrink-0 text-right text-sm tabular-nums text-ink">{brightnessText}</span>
       </div>
       {#if writeFailed}
         <p role="alert" class="text-xs text-risk-danger">{t("desktop.brightnessFailed")}</p>

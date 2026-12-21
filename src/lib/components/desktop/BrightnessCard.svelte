@@ -17,9 +17,10 @@
     setBrightnessTrayLocale,
     undoBrightnessProfile,
   } from "$lib/api";
-  import { hasMonitorContrast, relativeBrightness } from "$lib/brightnessQueue";
+  import { hasMonitorContrast, readSyncMode, relativeBrightness, SYNC_MODE_KEY, type SyncMode } from "$lib/brightnessQueue";
   import Icon from "$lib/components/Icon.svelte";
   import LoadingNote from "$lib/components/LoadingNote.svelte";
+  import TitleInfo from "$lib/components/TitleInfo.svelte";
   import { t } from "$lib/i18n";
   import { locale } from "$lib/stores/locale.svelte";
   import { queueMonitorBrightness, queueMonitorContrast } from "$lib/stores/monitorBrightness";
@@ -41,11 +42,8 @@
   let capabilityRevision = $state(0);
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const SYNC_MODE_KEY = "winknife.brightness.syncMode";
   // The user's choice survives navigation and restarts.
-  let syncMode = $state<"equal" | "relative">(
-    localStorage.getItem(SYNC_MODE_KEY) === "equal" ? "equal" : "relative",
-  );
+  let syncMode = $state<SyncMode>(readSyncMode(localStorage.getItem(SYNC_MODE_KEY)));
   $effect(() => localStorage.setItem(SYNC_MODE_KEY, syncMode));
   let gesture: { id: string; value: number }[] | undefined;
   let pointerId: number | undefined;
@@ -334,7 +332,11 @@
     {@const displayValue = mixed ? t("monitorBrightness.mixed") : t("monitorBrightness.percent", { value: together })}
     <div class="flex flex-col gap-3 border-t border-surface-3 pt-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <label for="brightness-all" class="text-sm font-medium text-ink">{t("monitorBrightness.all")}</label>
+        <TitleInfo
+          title={t("monitorBrightness.all")}
+          info={relative ? t("monitorBrightness.relativeHint") : undefined}
+          for="brightness-all"
+        />
         <div
           role="radiogroup"
           aria-label={t("monitorBrightness.syncMode")}
@@ -370,7 +372,9 @@
         oninput={(event) => changeTogether(event.currentTarget.valueAsNumber)}
         onchange={() => { if (!gesture) endGesture(); }}
       />
-      <p class="text-sm text-ink-muted">{relative ? t("monitorBrightness.relativeHint") : displayValue}</p>
+      {#if !relative}
+        <p class="text-sm font-medium tabular-nums text-ink">{displayValue}</p>
+      {/if}
     </div>
   {/if}
 
