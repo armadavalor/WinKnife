@@ -1,7 +1,7 @@
 /** Dashboard pins. Run with `npm run test:ui`. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_PINNED, movePinned, parsePinnedModules, pinnedModules, togglePinned } from "./pinnedModules.ts";
+import { DEFAULT_PINNED, movePinnedTo, parsePinnedModules, pinnedModules, togglePinned } from "./pinnedModules.ts";
 
 test("nothing or garbage stored gives the starter set; an empty list stays empty", () => {
   assert.deepEqual(parsePinnedModules(null), DEFAULT_PINNED);
@@ -24,9 +24,15 @@ test("pinnedModules keeps pinned order and drops unknown ids", () => {
   assert.deepEqual(pinnedModules(mods, ["c", "x", "a"]), [{ id: "c" }, { id: "a" }]);
 });
 
-test("movePinned shifts one pin and clamps at both ends", () => {
-  assert.deepEqual(movePinned(["a", "b", "c"], "c", -1), ["a", "c", "b"]);
-  assert.deepEqual(movePinned(["a", "b", "c"], "a", -1), ["a", "b", "c"]);
-  assert.deepEqual(movePinned(["a", "b", "c"], "a", 5), ["b", "c", "a"]);
-  assert.deepEqual(movePinned(["a"], "x", 1), ["a"]);
+test("movePinnedTo takes the target's place from either side", () => {
+  assert.deepEqual(movePinnedTo(["a", "b", "c"], "a", "c"), ["b", "c", "a"]);
+  assert.deepEqual(movePinnedTo(["a", "b", "c"], "c", "a"), ["c", "a", "b"]);
+  assert.deepEqual(movePinnedTo(["a", "b", "c", "d"], "b", "c"), ["a", "c", "b", "d"]);
+  assert.deepEqual(movePinnedTo(["a", "b", "c", "d"], "c", "b"), ["a", "c", "b", "d"]);
+});
+
+test("movePinnedTo ignores unknown ids and a drop on itself", () => {
+  assert.deepEqual(movePinnedTo(["a", "b"], "x", "a"), ["a", "b"]);
+  assert.deepEqual(movePinnedTo(["a", "b"], "a", "x"), ["a", "b"]);
+  assert.deepEqual(movePinnedTo(["a", "b"], "b", "b"), ["a", "b"]);
 });

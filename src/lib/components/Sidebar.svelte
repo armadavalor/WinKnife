@@ -98,10 +98,9 @@
     page.url.pathname === "/desktop" || DESKTOP_MODULES.some((id) => page.url.pathname === `/${id}`),
   );
 
-  let searching = $state(false);
   const searchEntries = $derived<ToolEntry[]>([
-    { id: "dashboard", href: "/dashboard", name: t("nav.dashboard"), description: t("dashboard.subtitle") },
-    { id: "desktop", href: "/desktop", name: t("nav.desktop"), description: t("desktop.subtitle") },
+    { id: "dashboard", href: "/dashboard", name: t("nav.dashboard"), description: t("dashboard.subtitle"), icon: "dashboard" },
+    { id: "desktop", href: "/desktop", name: t("nav.desktop"), description: t("desktop.subtitle"), icon: "monitor" },
     ...modules.map((m) => {
       const onDesktop = DESKTOP_MODULES.includes(m.id);
       return {
@@ -109,18 +108,12 @@
         href: onDesktop ? `/desktop#${m.id}` : `/${m.id}`,
         name: tModuleName(m.id, m.name),
         description: tModuleDescription(m.id, m.description),
-        parent: onDesktop ? t("nav.desktop") : undefined,
+        group: onDesktop ? t("nav.desktop") : t(`nav.group.${navGroupOf(m)}`),
+        icon: m.icon,
       };
     }),
-    { id: "settings", href: "/settings", name: t("nav.settings"), description: t("search.settingsHint") },
+    { id: "settings", href: "/settings", name: t("nav.settings"), description: t("search.settingsHint"), icon: "settings" },
   ]);
-
-  function onWindowKey(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      searching = true;
-    }
-  }
 
   /** Instant when animations are off; `slide` otherwise. */
   const reveal = (node: Element) => slide(node, { duration: motion.enabled ? 150 : 0 });
@@ -128,8 +121,6 @@
   const linkClass =
     "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors";
 </script>
-
-<svelte:window onkeydown={onWindowKey} />
 
 <nav
   class="flex w-60 shrink-0 flex-col gap-5 overflow-y-auto border-r border-surface-2 bg-surface-1/[var(--sidebar-alpha,70%)] p-4 backdrop-blur-xl"
@@ -155,17 +146,7 @@
     </div>
   </a>
 
-  <button
-    type="button"
-    class="flex w-full items-center gap-2 rounded-lg border border-surface-3 bg-surface-1 px-3 py-2 text-sm text-ink-muted outline-none transition-colors hover:border-accent/50 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-    aria-haspopup="dialog"
-    aria-keyshortcuts="Control+K"
-    onclick={() => (searching = true)}
-  >
-    <Icon name="search" class="size-4 shrink-0" />
-    <span class="flex-1 text-left">{t("search.title")}</span>
-    <kbd class="rounded border border-surface-3 px-1.5 py-0.5 font-sans text-[0.7rem] text-ink-muted">Ctrl K</kbd>
-  </button>
+  <ToolSearch entries={searchEntries} />
 
   <ul class="flex flex-col gap-1">
     <li>
@@ -304,7 +285,3 @@
     {/if}
   </div>
 </nav>
-
-{#if searching}
-  <ToolSearch entries={searchEntries} onclose={() => (searching = false)} />
-{/if}

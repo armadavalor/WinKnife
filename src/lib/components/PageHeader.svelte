@@ -1,27 +1,31 @@
 <!--
-  Page title with the former subtitle tucked into an info popover (see TitleInfo).
+  A page's title, for screen readers only: the title bar already shows the
+  page name, and the old subtitle moves there as an (i) next to it.
+  Page-level controls, if any, keep a row of their own at the top.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  import TitleInfo from "$lib/components/TitleInfo.svelte";
+  import { pageInfo } from "$lib/stores/pageInfo.svelte";
 
   interface Props {
     title: string;
-    /** The old subtitle; reachable through the (i) button. */
+    /** What the page is for; reachable through the (i) in the title bar. */
     info?: string;
     /** Right-aligned controls. */
     actions?: Snippet;
   }
 
   let { title, info, actions }: Props = $props();
+
+  const owner = {};
+  $effect(() => {
+    pageInfo.set(owner, info);
+    return () => pageInfo.clear(owner);
+  });
 </script>
 
-<header class="flex items-center justify-between gap-4">
-  <div class="on-sky min-w-0">
-    <TitleInfo tag="h1" {title} {info} class="text-2xl font-semibold tracking-tight" />
-  </div>
-  {#if actions}
-    <div class="flex items-center gap-2">{@render actions()}</div>
-  {/if}
-</header>
+<h1 class="sr-only">{title}</h1>
+{#if actions}
+  <div class="flex items-center justify-end gap-2">{@render actions()}</div>
+{/if}
