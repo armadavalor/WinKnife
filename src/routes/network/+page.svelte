@@ -18,6 +18,8 @@
 
   const MODULE_ID = "network";
   const COPIED_MS = 1500;
+  /** The read takes milliseconds; past this something is stuck. */
+  const LOAD_TIMEOUT_MS = 15_000;
 
   const manifest = $derived(moduleStore.find(MODULE_ID));
 
@@ -52,14 +54,20 @@
   );
 
   function message(err: unknown): string {
-    return isApiError(err) ? err.message : String(err);
+    if (isApiError(err) || err instanceof Error) return err.message;
+    return String(err);
   }
 
   async function load(): Promise<void> {
     refreshing = true;
     error = null;
     try {
-      rows = await networkList();
+      rows = await Promise.race([
+        networkList(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(t("network.timeout"))), LOAD_TIMEOUT_MS),
+        ),
+      ]);
       loaded = true;
     } catch (err: unknown) {
       error = message(err);
@@ -115,9 +123,15 @@
   />
 
   {#if error}
-    <p class="rounded-xl border border-risk-danger/30 bg-surface-1 p-4 text-sm text-risk-danger">
-      {t("network.loadError")} {error}
-    </p>
+    <div
+      class="flex flex-wrap items-center gap-3 rounded-xl border border-risk-danger/30 bg-surface-1 p-4 text-sm text-risk-danger"
+      role="alert"
+    >
+      <span class="min-w-0 flex-1">{t("network.loadError")} {error}</span>
+      <button type="button" class="btn-outline px-3! py-1.5! text-xs" disabled={refreshing} onclick={load}>
+        {refreshing ? t("network.refreshing") : t("network.retry")}
+      </button>
+    </div>
   {/if}
 
   {#if !loaded}

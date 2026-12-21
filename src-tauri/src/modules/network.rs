@@ -193,10 +193,21 @@ pub fn rows_from(sockets: &[RawSocket], system_root: Option<&str>) -> Vec<PortRo
             })
         })
         .collect();
-    rows.sort_by(|a, b| {
-        (a.kind as u8, a.local_port, a.protocol, a.pid)
-            .cmp(&(b.kind as u8, b.local_port, b.protocol, b.pid))
-    });
+    let order = |r: &PortRow| {
+        (
+            r.kind as u8,
+            r.local_port,
+            r.protocol,
+            r.pid,
+            r.local_address.clone(),
+            r.remote_address.clone(),
+            r.remote_port,
+        )
+    };
+    rows.sort_by_key(order);
+    // A process may hold several identical sockets (SO_REUSEADDR, e.g. ten
+    // mDNS sockets on UDP 5353); they say the same thing, so show one.
+    rows.dedup();
     rows
 }
 
@@ -325,6 +336,18 @@ mod tests {
         let ports: Vec<u16> = rows.iter().map(|r| r.local_port).collect();
         // Listeners (and UDP) first by port, then the connection.
         assert_eq!(ports, vec![3, 4, 2]);
+    }
+
+    #[test]
+    fn identical_sockets_of_one_process_become_one_row() {
+        // Chrome holds ten UDP 0.0.0.0:5353 sockets (mDNS). Duplicate rows
+        // crashed the page's keyed list and left it loading forever.
+        let any = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+        let mdns = socket(Protocol::Udp, None, any, 5353);
+        let other = socket(Protocol::Udp, None, IpAddr::V6(Ipv6Addr::UNSPECIFIED), 5353);
+        let rows = rows_from(&[mdns.clone(), other.clone(), mdns.clone(), other, mdns], ROOT);
+        assert_eq!(rows.len(), 2);
+        assert_ne!(rows[0].local_address, rows[1].local_address);
     }
 
     #[test]

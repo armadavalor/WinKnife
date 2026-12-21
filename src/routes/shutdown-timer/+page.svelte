@@ -11,26 +11,33 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import InfoTip from "$lib/components/InfoTip.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
-  import { formatDateTime, formatRemaining } from "$lib/format";
+  import { formatDateTime, formatRemaining, formatSpan, nextClockTime } from "$lib/format";
   import { t, tModuleDescription, tModuleName } from "$lib/i18n";
   import { moduleStore } from "$lib/stores/modules.svelte";
   import { shutdownStore } from "$lib/stores/shutdown.svelte";
   import type { PowerAction, ScheduleMode } from "$lib/types";
 
   const MODULE_ID = "shutdown-timer";
+  /** The summary line counts whole minutes, so this is fresh enough. */
+  const NOW_TICK_MS = 15_000;
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const HOURS = Array.from({ length: 24 }, (_, i) => i);
+  const MINUTES = Array.from({ length: 60 }, (_, i) => i);
 
   const manifest = $derived(moduleStore.find(MODULE_ID));
   const store = shutdownStore;
 
   let action = $state<PowerAction>("shutdown");
-  let clockTime = $state("23:00");
+  let hour = $state(23);
+  let minute = $state(0);
+  let now = $state(new Date());
   let pending = $state<ScheduleMode | null>(null);
 
   const presets: { label: string; mode: ScheduleMode }[] = [
+    { label: t("shutdown.preset15m"), mode: { mode: "in", minutes: 15 } },
     { label: t("shutdown.preset30m"), mode: { mode: "in", minutes: 30 } },
     { label: t("shutdown.preset1h"), mode: { mode: "in", minutes: 60 } },
     { label: t("shutdown.preset2h"), mode: { mode: "in", minutes: 120 } },
-    { label: t("shutdown.presetTonight"), mode: { mode: "at", hour: 23, minute: 0 } },
   ];
 
   const actions: { value: PowerAction; label: string }[] = [
@@ -39,11 +46,22 @@
     { value: "sleep", label: t("shutdown.actionSleep") },
   ];
 
+  const target = $derived(nextClockTime(now, hour, minute));
+  const summary = $derived(
+    t(`shutdown.summary.${action}`, {
+      day: target.getDate() === now.getDate() ? t("shutdown.today") : t("shutdown.tomorrow"),
+      time: `${pad(hour)}:${pad(minute)}`,
+      span: formatSpan((target.getTime() - now.getTime()) / 60_000),
+    }),
+  );
+
   // The first fetch is a one-shot and belongs on mount; only the subscription
   // needs an effect, and that one is untracked so nothing it reads on the way in
   // can re-run it.
   onMount(() => {
     void store.refresh();
+    const tick = setInterval(() => (now = new Date()), NOW_TICK_MS);
+    return () => clearInterval(tick);
   });
 
   $effect(() => {
@@ -64,10 +82,6 @@
   }
 
   function scheduleFromClock(): void {
-    const [hour, minute] = clockTime.split(":").map(Number);
-    if (Number.isNaN(hour) || Number.isNaN(minute)) {
-      return;
-    }
     request({ mode: "at", hour, minute });
   }
 
@@ -176,19 +190,26 @@
     </div>
 
     <div class="flex flex-col gap-2">
-      <label
-        class="text-xs font-medium uppercase tracking-wider text-ink-faint"
-        for="clock-time"
-      >
+      <span class="text-xs font-medium uppercase tracking-wider text-ink-faint">
         {t("shutdown.clockLabel")}
-      </label>
-      <div class="flex items-center gap-2">
-        <input
-          id="clock-time"
-          type="time"
-          bind:value={clockTime}
-          class="rounded-lg border border-surface-3 bg-surface-0 px-3 py-1.5 text-sm text-ink"
-        />
+      </span>
+      <!-- Two 24-hour selects: <input type="time"> follows the OS locale and can show AM/PM. -->
+      <div class="flex flex-wrap items-center gap-2">
+        <select
+          aria-label={t("shutdown.hourLabel")}
+          bind:value={hour}
+          class="rounded-lg border border-surface-3 bg-surface-0 px-2 py-1.5 text-base tabular-nums text-ink"
+        >
+          {#each HOURS as h (h)}<option value={h}>{pad(h)}</option>{/each}
+        </select>
+        <span class="text-base font-semibold text-ink-muted">:</span>
+        <select
+          aria-label={t("shutdown.minuteLabel")}
+          bind:value={minute}
+          class="rounded-lg border border-surface-3 bg-surface-0 px-2 py-1.5 text-base tabular-nums text-ink"
+        >
+          {#each MINUTES as m (m)}<option value={m}>{pad(m)}</option>{/each}
+        </select>
         <button
           type="button"
           class="btn-primary px-3! py-1.5!"
@@ -199,6 +220,7 @@
         </button>
         <InfoTip text={t("shutdown.trayHint")} />
       </div>
+      <p class="text-sm font-semibold text-ink" aria-live="polite">{summary}</p>
     </div>
   </section>
 </div>

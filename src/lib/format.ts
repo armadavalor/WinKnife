@@ -59,6 +59,27 @@ export function formatRemaining(totalSecs: number, locale = activeLang()): strin
  * A count with digit grouping (`2,530,292`), in the system locale like
  * {@link formatDateTime}. Only for counts: ids and codes stay ungrouped.
  */
+/** "1 h 12 min" / "1 sa 12 dk": a rounded-up span of whole minutes. */
+export function formatSpan(totalMinutes: number, locale = activeLang()): string {
+  const total = Math.max(0, Math.ceil(totalMinutes));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  const [h, m] = isTurkish(locale) ? ["sa", "dk"] : ["h", "min"];
+  if (hours === 0) return `${minutes} ${m}`;
+  return minutes === 0 ? `${hours} ${h}` : `${hours} ${h} ${minutes} ${m}`;
+}
+
+/**
+ * The next time the local clock reads `hour:minute`: today if that is still
+ * ahead, otherwise tomorrow. Mirrors the backend's "at" timer.
+ */
+export function nextClockTime(now: Date, hour: number, minute: number): Date {
+  const target = new Date(now);
+  target.setHours(hour, minute, 0, 0);
+  if (target <= now) target.setDate(target.getDate() + 1);
+  return target;
+}
+
 export function formatCount(count: number, locale = activeLang()): string {
   return count.toLocaleString(locale);
 }
