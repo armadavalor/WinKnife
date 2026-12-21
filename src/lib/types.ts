@@ -1162,7 +1162,6 @@ export type HostsDiffLine =
 
 /** `hosts_preview`: validation and diff. Writes nothing. */
 export interface HostsPreview {
-  lines: HostsLine[];
   problems: HostsProblem[];
   diff: HostsDiffLine[];
   changed: boolean;
