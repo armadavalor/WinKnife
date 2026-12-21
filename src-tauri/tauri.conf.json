@@ -18,6 +18,8 @@
         "minWidth": 880,
         "minHeight": 560,
         "visible": false,
+        "decorations": false,
+        "shadow": true,
         "theme": "Dark"
       }
     ],

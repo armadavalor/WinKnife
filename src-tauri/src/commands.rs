@@ -3715,6 +3715,66 @@ fn current_exe_text() -> crate::core::error::Result<String> {
     Ok(std::env::current_exe()?.display().to_string())
 }
 
+/// What closing the window does while something runs from the tray.
+///
+/// # Errors
+/// Returns an error when settings storage cannot be read.
+#[tauri::command(async)]
+pub fn close_behavior_get(
+    db: State<'_, Arc<Database>>,
+) -> Result<crate::close_behavior::CloseBehavior, ApiError> {
+    guarded("close_behavior_get", || {
+        Ok(crate::close_behavior::load(&db)?)
+    })
+}
+
+/// Change what closing the window does.
+///
+/// # Errors
+/// Returns an error when settings storage cannot be written.
+#[tauri::command(async)]
+pub fn close_behavior_set(
+    db: State<'_, Arc<Database>>,
+    behavior: crate::close_behavior::CloseBehavior,
+) -> Result<crate::close_behavior::CloseBehavior, ApiError> {
+    guarded("close_behavior_set", || {
+        Ok(crate::close_behavior::save(&db, behavior)?)
+    })
+}
+
+/// The user's answer to the close question: keep running in the tray
+/// (`tray`) or end the app (`quit`), optionally remembered.
+///
+/// # Errors
+/// Returns an error for `ask`, or when the choice cannot be saved.
+#[tauri::command(async)]
+pub fn window_close_choice<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    choice: crate::close_behavior::CloseBehavior,
+    remember: bool,
+) -> Result<(), ApiError> {
+    guarded("window_close_choice", || {
+        use crate::close_behavior::CloseBehavior;
+        if choice == CloseBehavior::Ask {
+            return Err(CoreError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Choose tray or quit.",
+            ))
+            .into());
+        }
+        if remember {
+            crate::close_behavior::save(&db, choice)?;
+        }
+        if choice == CloseBehavior::Quit {
+            crate::quit_app(&app);
+        } else {
+            crate::hide_main(&app);
+        }
+        Ok(())
+    })
+}
+
 /// Whether WinKnife starts hidden in the tray when the user signs in.
 #[tauri::command(async)]
 pub fn autostart_get() -> Result<bool, ApiError> {

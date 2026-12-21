@@ -186,6 +186,16 @@ export const ICONS = {
     ["path", {d: "M5 12h14"}],
     ["path", {d: "m12 5 7 7-7 7"}],
   ],
+  "arrow-left": [
+    ["path", {d: "m12 19-7-7 7-7"}],
+    ["path", {d: "M19 12H5"}],
+  ],
+  "minus": [
+    ["path", {d: "M5 12h14"}],
+  ],
+  "square": [
+    ["rect", {width: "18", height: "18", x: "3", y: "3", rx: "2"}],
+  ],
   "chevron-left": [
     ["path", {d: "m15 18-6-6 6-6"}],
   ],

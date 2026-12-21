@@ -14,7 +14,9 @@
   import { goto } from "$app/navigation";
 
   import { onLaunchNavigate, setBrightnessTrayLocale, takeLaunchRoute } from "$lib/api";
+  import CloseDialog from "$lib/components/CloseDialog.svelte";
   import QuarantineDrawer from "$lib/components/QuarantineDrawer.svelte";
+  import TitleBar from "$lib/components/TitleBar.svelte";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import { t } from "$lib/i18n";
   import { page } from "$app/state";
@@ -115,7 +117,7 @@
   {t("nav.skipToContent")}
 </a>
 
-<div class="relative isolate flex h-screen w-screen overflow-hidden">
+<div class="relative isolate flex h-screen w-screen flex-col overflow-hidden">
   <!-- Decorative: moving accent light, then film grain. Neither takes clicks or layout. -->
   {#if backdrop.value === "light"}
     <div class="bg-glow pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
@@ -139,6 +141,8 @@
     <rect width="100%" height="100%" fill="url(#wk-grain-tile)" />
   </svg>
 
+  <TitleBar />
+  <div class="flex min-h-0 flex-1">
   <Sidebar
     modules={visibleModules(moduleStore.modules, hiddenModules.ids)}
     loading={moduleStore.status === "loading"}
@@ -323,7 +327,9 @@
     {/if}
     {@render children()}
   </main>
+  </div>
 </div>
 
 <QuarantineDrawer />
+<CloseDialog />
 {/key}

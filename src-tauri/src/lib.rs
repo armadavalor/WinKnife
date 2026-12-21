@@ -10,6 +10,7 @@
 //! serves the mobile target.
 
 pub mod autostart;
+pub mod close_behavior;
 pub mod commands;
 pub mod core;
 pub mod modules;
@@ -541,6 +542,9 @@ fn application_commands<R: tauri::Runtime>(
         commands::keep_awake_status,
         commands::autostart_get,
         commands::autostart_set,
+        commands::close_behavior_get,
+        commands::close_behavior_set,
+        commands::window_close_choice,
         commands::taskbar_style_get,
         commands::taskbar_style_set,
         commands::monitor_brightness_list,
@@ -802,10 +806,30 @@ fn notify_warning(app: &tauri::AppHandle, minutes: i64, remaining_secs: i64) {
     }
 }
 
+/// End the app: stop the wallpaper window first, then exit.
+pub(crate) fn quit_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    #[cfg(windows)]
+    if let Some(engine) = app.try_state::<modules::wallpaper::desktop::Engine>() {
+        engine.stop(app);
+    }
+    app.exit(0);
+}
+
+/// Hide the main window; the tray keeps the app reachable.
+pub(crate) fn hide_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    if let Some(main) = app.get_webview_window("main") {
+        if let Err(err) = main.hide() {
+            tracing::warn!(error = %err, "could not hide the main window");
+        }
+    }
+}
+
 /// Window geometry: put it back where the user left it, and remember it when
 /// they move it.
 mod window {
-    use tauri::{Listener, Manager, PhysicalPosition, PhysicalSize};
+    use tauri::{Emitter, Listener, Manager, PhysicalPosition, PhysicalSize};
+
+    use crate::close_behavior::CloseAction;
 
     use crate::core::window_state::{self, WindowState};
 
@@ -838,30 +862,55 @@ mod window {
         window.on_window_event(move |event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 save(&handle);
-                #[cfg(windows)]
-                // Closing must not undo what keeps running from the tray.
-                let wallpaper = handle
-                    .try_state::<crate::modules::wallpaper::desktop::Engine>()
-                    .is_some_and(|engine| engine.enabled());
-                let taskbar = handle
-                    .try_state::<crate::modules::taskbar_style::TaskbarStyle>()
-                    .is_some_and(|style| style.status().settings.enabled);
-                if wallpaper || taskbar {
-                    if let Some(main) = handle.get_webview_window("main") {
+                let behavior = crate::managed_database(&handle)
+                    .and_then(|db| crate::close_behavior::load(&db).ok())
+                    .unwrap_or_default();
+                // Closing must not silently undo what keeps running from the tray.
+                match crate::close_behavior::decide(behavior, keeps_running(&handle)) {
+                    CloseAction::Quit => {
                         api.prevent_close();
-                        if let Err(err) = main.hide() {
-                            tracing::warn!(error = %err, "wallpaper: could not hide the main window");
+                        crate::quit_app(&handle);
+                    }
+                    CloseAction::Hide => {
+                        api.prevent_close();
+                        crate::hide_main(&handle);
+                    }
+                    CloseAction::Ask => {
+                        api.prevent_close();
+                        if let Err(err) =
+                            handle.emit_to("main", crate::close_behavior::ASK_EVENT, ())
+                        {
+                            tracing::warn!(error = %err, "the close question could not be shown");
                         }
                     }
                 }
-                #[cfg(not(windows))]
-                let _ = api;
             }
         });
         // Also on the app-wide exit path, because a tray "Quit" never asks the
         // window to close.
         let handle = app.clone();
         app.listen("tauri://close-requested", move |_| save(&handle));
+    }
+
+    /// Whether anything would stop or not come back if the app quit now.
+    fn keeps_running(app: &tauri::AppHandle) -> bool {
+        #[cfg(windows)]
+        let wallpaper = app
+            .try_state::<crate::modules::wallpaper::desktop::Engine>()
+            .is_some_and(|engine| engine.enabled());
+        #[cfg(not(windows))]
+        let wallpaper = false;
+        let taskbar = app
+            .try_state::<crate::modules::taskbar_style::TaskbarStyle>()
+            .is_some_and(|style| style.status().settings.enabled);
+        let autostart = std::env::current_exe().ok().is_some_and(|exe| {
+            crate::autostart::enabled(
+                &crate::core::platform::SystemRegistry,
+                &exe.display().to_string(),
+            )
+            .unwrap_or(false)
+        });
+        wallpaper || taskbar || autostart
     }
 
     fn save(app: &tauri::AppHandle) {
@@ -1053,14 +1102,7 @@ mod tray {
             id if id.starts_with(BRIGHTNESS_PREFIX) => {
                 change_brightness(app, id.strip_prefix(BRIGHTNESS_PREFIX).map(str::to_owned));
             }
-            ITEM_QUIT => {
-                #[cfg(windows)]
-                if let Some(engine) = app.try_state::<crate::modules::wallpaper::desktop::Engine>()
-                {
-                    engine.stop(app);
-                }
-                app.exit(0);
-            }
+            ITEM_QUIT => crate::quit_app(app),
             other => tracing::debug!(item = other, "unhandled tray menu item"),
         }
     }
