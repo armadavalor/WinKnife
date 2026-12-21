@@ -10,8 +10,10 @@ export interface ToolEntry {
   href: string;
   name: string;
   description: string;
-  /** Group shown before the name, such as "Desktop". */
-  parent?: string;
+  /** Sidebar group, such as "Desktop" or "Network"; shown beside the name and searched. */
+  group?: string;
+  /** Module icon name (see ModuleIcon). */
+  icon?: string;
 }
 
 /** Other words for a tool, English and Turkish, beyond its name. */
@@ -64,7 +66,7 @@ export function searchTools(query: string, entries: readonly ToolEntry[], limit 
   const scored: { entry: ToolEntry; score: number }[] = [];
   entries.forEach((entry, index) => {
     const name = fold(entry.name);
-    const other = [entry.description, entry.parent ?? "", ...(TOOL_SYNONYMS[entry.id] ?? [])].map(fold);
+    const other = [entry.description, entry.group ?? "", ...(TOOL_SYNONYMS[entry.id] ?? [])].map(fold);
     const rank = name.startsWith(needle) ? 0 : name.includes(needle) ? 1 : other.some((word) => word.includes(needle)) ? 2 : -1;
     if (rank >= 0) scored.push({ entry, score: rank * 1000 + index });
   });

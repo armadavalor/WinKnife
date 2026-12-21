@@ -3048,3 +3048,9 @@ The existing native tray menu gets a Brightness submenu with built-in and saved 
 quick levels, and undo. It reuses the tray icon and main window. Game uses a 50%
 contrast baseline on supported external displays. Reading and Night adjust
 brightness.
+
+## 2026-12-21 — Page titles in the title bar, pin tiles, inline tool search
+
+- Page headers are gone from every page: the title bar already names the page. `PageHeader` now renders a screen-reader-only `h1` and hands its info text to a small `pageInfo` store; the title bar shows it as an (i) next to the page name (`TitleInfo`). Pages without info show no (i).
+- Dashboard pins are frosted tiles tinted by sidebar group (storage, system, apps, network, power) in both themes. In edit mode tiles reorder by pointer drag (drop onto another tile takes its place) or Alt+←/→, unpin with a corner × or Delete, and unpinned tools appear as dashed tiles to click and pin. `movePinnedTo` replaces `movePinned` and has unit tests.
+- Tool search is an inline combobox in the sidebar: results drop under the box with icon, name and group; Ctrl+K focuses it. The modal is removed.

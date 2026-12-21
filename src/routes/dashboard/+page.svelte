@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
   import LoadingNote from "$lib/components/LoadingNote.svelte";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
 
   import DesktopSummary from "$lib/components/desktop/DesktopSummary.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -16,6 +16,7 @@
   import ModuleIcon from "$lib/components/ModuleIcon.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatBytes, formatDateTime, formatRemaining } from "$lib/format";
+  import { navGroupOf, type NavGroup } from "$lib/categories";
   import { pinnedModules } from "$lib/pinnedModules";
   import { t, tModuleName } from "$lib/i18n";
   import { dashboardStore } from "$lib/stores/dashboard.svelte";
@@ -39,11 +40,75 @@
   const unpinned = $derived(moduleStore.modules.filter((m) => !pinnedModulesStore.ids.includes(m.id)));
   let editing = $state(false);
 
+  // Tint per sidebar group, from the sky palette: accent teal, navy, green, sky blue, cream.
+  const GROUP_HUE: Record<NavGroup, { h: number; c: number }> = {
+    storage: { h: 205, c: 0.09 },
+    system: { h: 268, c: 0.08 },
+    apps: { h: 152, c: 0.08 },
+    network: { h: 232, c: 0.09 },
+    power: { h: 80, c: 0.08 },
+    other: { h: 265, c: 0.02 },
+  };
+  function hueStyle(module: { category?: string }): string {
+    const { h, c } = GROUP_HUE[navGroupOf(module)];
+    return `--tile-h: ${h}; --tile-c: ${c}`;
+  }
+
+  // Reordering in edit mode: drag a tile onto another, or Alt+arrows.
+  const DRAG_THRESHOLD_PX = 4;
+  let grid = $state<HTMLUListElement>();
+  let drag = $state<{ id: string; x0: number; y0: number; dx: number; dy: number; active: boolean; over: string | null } | null>(null);
+
+  function startDrag(event: PointerEvent, id: string): void {
+    if (event.button !== 0) return;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    drag = { id, x0: event.clientX, y0: event.clientY, dx: 0, dy: 0, active: false, over: null };
+  }
+
+  function moveDrag(event: PointerEvent): void {
+    if (!drag) return;
+    const dx = event.clientX - drag.x0;
+    const dy = event.clientY - drag.y0;
+    const active = drag.active || Math.hypot(dx, dy) > DRAG_THRESHOLD_PX;
+    drag = { ...drag, dx, dy, active, over: active ? tileAt(event.clientX, event.clientY, drag.id) : null };
+  }
+
+  function endDrag(): void {
+    if (drag?.active && drag.over) pinnedModulesStore.moveTo(drag.id, drag.over);
+    drag = null;
+  }
+
+  /** The other pinned tile under the pointer, if any. */
+  function tileAt(x: number, y: number, skip: string): string | null {
+    for (const el of grid?.querySelectorAll<HTMLElement>("[data-pin]") ?? []) {
+      const r = el.getBoundingClientRect();
+      if (el.dataset.pin !== skip && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+        return el.dataset.pin ?? null;
+      }
+    }
+    return null;
+  }
+
+  function onTileKey(event: KeyboardEvent, id: string, index: number): void {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      pinnedModulesStore.toggle(id);
+      return;
+    }
+    if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    event.preventDefault();
+    const neighbour = pinned[index + (event.key === "ArrowLeft" ? -1 : 1)];
+    if (!neighbour) return;
+    pinnedModulesStore.moveTo(id, neighbour.id);
+    // Reordering moves the node, which drops focus; put it back.
+    void tick().then(() => document.getElementById(`pin-${id}`)?.focus());
+  }
+
   const glass = "rounded-2xl border border-surface-3/60 panel";
   // Section titles and their actions sit on the backdrop too.
   const pill = "rounded-lg border border-surface-3/60 panel px-3 py-1";
-  const iconControl =
-    "rounded-md p-0.5 text-ink-muted outline-none hover:bg-surface-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40";
+  const tileShape = "flex h-full flex-col items-center gap-2 rounded-2xl px-2 pb-3 pt-3.5";
+  const tile = `pin-tile ${tileShape}`;
 </script>
 
 <div class="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
@@ -127,7 +192,10 @@
         type="button"
         class="btn-outline panel gap-1.5"
         aria-pressed={editing}
-        onclick={() => (editing = !editing)}
+        onclick={() => {
+          editing = !editing;
+          drag = null;
+        }}
       >
         <Icon name={editing ? "x" : "pencil"} class="size-4" />
         {editing ? t("dashboard.done") : t("dashboard.editPins")}
@@ -136,78 +204,89 @@
     {#if moduleStore.status === "loading" || moduleStore.status === "idle"}
       <LoadingNote text={t("dashboard.loading")} />
     {:else}
-      <ul class="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
+      <ul
+        bind:this={grid}
+        class="grid grid-cols-[repeat(auto-fill,minmax(6.75rem,1fr))] gap-3"
+        aria-describedby={editing ? "pin-reorder-hint" : undefined}
+      >
         {#each pinned as module, index (module.id)}
           {@const name = tModuleName(module.id, module.name)}
-          <li class="relative">
-            <a
-              href="/{module.id}"
-              class="flex flex-col items-center gap-2 rounded-2xl px-2 pb-2 {editing ? 'pt-9' : 'pt-3'} outline-none transition-colors hover:bg-surface-1/40 focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              <span class="grid size-14 place-items-center rounded-2xl border border-surface-3/60 panel shadow-sm">
-                <ModuleIcon name={module.icon} class="size-7 text-accent" />
-              </span>
-              <span class="line-clamp-2 text-center text-sm font-medium leading-tight text-ink on-sky">{name}</span>
-            </a>
+          {@const dragged = drag?.active && drag.id === module.id}
+          <li
+            class="relative {dragged ? 'z-20' : ''}"
+            style:transform={dragged && drag ? `translate(${drag.dx}px, ${drag.dy}px)` : undefined}
+          >
             {#if editing}
-              <div class="absolute inset-x-0 top-0 flex justify-between rounded-lg border border-surface-3/60 panel">
-                <button
-                  type="button"
-                  class={iconControl}
-                  aria-label={t("dashboard.moveEarlier", { name })}
-                  title={t("dashboard.moveEarlier", { name })}
-                  disabled={index === 0}
-                  onclick={() => pinnedModulesStore.move(module.id, -1)}
-                >
-                  <Icon name="chevron-left" class="size-4" />
-                </button>
-                <button
-                  type="button"
-                  class={iconControl}
-                  aria-label={t("dashboard.unpin", { name })}
-                  title={t("dashboard.unpin", { name })}
-                  onclick={() => pinnedModulesStore.toggle(module.id)}
-                >
-                  <Icon name="x" class="size-4" />
-                </button>
-                <button
-                  type="button"
-                  class={iconControl}
-                  aria-label={t("dashboard.moveLater", { name })}
-                  title={t("dashboard.moveLater", { name })}
-                  disabled={index === pinned.length - 1}
-                  onclick={() => pinnedModulesStore.move(module.id, 1)}
-                >
-                  <Icon name="chevron-right" class="size-4" />
-                </button>
+              <div
+                id="pin-{module.id}"
+                data-pin={module.id}
+                role="button"
+                tabindex="0"
+                aria-label={name}
+                class="{tile} cursor-grab touch-none select-none {dragged
+                  ? 'scale-105 cursor-grabbing shadow-2xl'
+                  : 'transition-transform'} {drag?.over === module.id ? 'scale-95 ring-2 ring-accent' : ''}"
+                style={hueStyle(module)}
+                onpointerdown={(event) => startDrag(event, module.id)}
+                onpointermove={moveDrag}
+                onpointerup={endDrag}
+                onpointercancel={() => (drag = null)}
+                onkeydown={(event) => onTileKey(event, module.id, index)}
+              >
+                <span class="pin-glyph grid size-11 place-items-center rounded-xl">
+                  <ModuleIcon name={module.icon} class="size-6" />
+                </span>
+                <span class="line-clamp-2 text-center text-[0.8rem] font-medium leading-tight text-ink">{name}</span>
               </div>
+              <button
+                type="button"
+                class="absolute -right-1.5 -top-1.5 z-10 grid size-6 place-items-center rounded-full border border-surface-3 bg-surface-1 text-ink-muted shadow-md outline-none transition-colors hover:bg-risk-danger hover:text-white focus-visible:outline-2 focus-visible:outline-accent"
+                aria-label={t("dashboard.unpin", { name })}
+                title={t("dashboard.unpin", { name })}
+                onclick={() => pinnedModulesStore.toggle(module.id)}
+              >
+                <Icon name="x" class="size-3.5" />
+              </button>
+            {:else}
+              <a
+                href="/{module.id}"
+                class="{tile} outline-none transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-accent"
+                style={hueStyle(module)}
+              >
+                <span class="pin-glyph grid size-11 place-items-center rounded-xl">
+                  <ModuleIcon name={module.icon} class="size-6" />
+                </span>
+                <span class="line-clamp-2 text-center text-[0.8rem] font-medium leading-tight text-ink">{name}</span>
+              </a>
             {/if}
           </li>
         {/each}
+        {#if editing}
+          <!-- Tools not pinned yet, as faded tiles: click to pin -->
+          {#each unpinned as module (module.id)}
+            {@const name = tModuleName(module.id, module.name)}
+            <li>
+              <button
+                type="button"
+                class="{tileShape} w-full border-[1.5px] border-dashed border-ink-faint/40 bg-surface-1/25 opacity-70 backdrop-blur-md outline-none transition hover:border-accent hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent"
+                aria-label={t("dashboard.pin", { name })}
+                title={t("dashboard.pin", { name })}
+                onclick={() => pinnedModulesStore.toggle(module.id)}
+              >
+                <span class="relative grid size-11 place-items-center rounded-xl bg-surface-2/60 text-ink-muted">
+                  <ModuleIcon name={module.icon} class="size-6" />
+                  <span class="absolute -bottom-1 -right-1 grid size-4.5 place-items-center rounded-full bg-accent text-on-accent">
+                    <Icon name="plus" class="size-3" />
+                  </span>
+                </span>
+                <span class="line-clamp-2 text-center text-[0.8rem] font-medium leading-tight text-ink-muted">{name}</span>
+              </button>
+            </li>
+          {/each}
+        {/if}
       </ul>
       {#if editing}
-        <!-- Adding pins lives in edit mode: the tools not pinned yet -->
-        <div class="{glass} p-4" role="group" aria-label={t("dashboard.addTool")}>
-          <p class="mb-2 text-xs uppercase tracking-wider text-ink-faint">{t("dashboard.addTool")}</p>
-          {#if unpinned.length === 0}
-            <p class="text-sm text-ink-faint">{t("dashboard.allPinned")}</p>
-          {:else}
-            <ul class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {#each unpinned as module (module.id)}
-                <li>
-                  <button
-                    type="button"
-                    class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors hover:bg-surface-2/80"
-                    onclick={() => pinnedModulesStore.toggle(module.id)}
-                  >
-                    <ModuleIcon name={module.icon} class="size-4 shrink-0 text-accent" />
-                    <span class="truncate">{tModuleName(module.id, module.name)}</span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </div>
+        <p id="pin-reorder-hint" class="self-start {pill} text-xs text-ink-muted">{t("dashboard.reorderHint")}</p>
       {/if}
     {/if}
   </section>
