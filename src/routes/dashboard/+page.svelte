@@ -17,7 +17,7 @@
   import PageHeader from "$lib/components/PageHeader.svelte";
   import { formatBytes, formatDateTime, formatRemaining } from "$lib/format";
   import { pinnedModules } from "$lib/pinnedModules";
-  import { t, tModuleDescription, tModuleName } from "$lib/i18n";
+  import { t, tModuleName } from "$lib/i18n";
   import { dashboardStore } from "$lib/stores/dashboard.svelte";
   import { pinnedModulesStore } from "$lib/stores/pinnedModules.svelte";
   import { moduleStore } from "$lib/stores/modules.svelte";
@@ -147,15 +147,12 @@
           <li class="relative">
             <a
               href="/{module.id}"
-              class="flex min-h-[4.75rem] items-center gap-3 {solid} px-4 py-3 {editing ? 'pr-24' : ''} outline-none transition-colors hover:border-accent/40 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
+              class="flex min-h-16 items-center gap-3 {solid} px-4 py-3 {editing ? 'pr-24' : ''} outline-none transition-colors hover:border-accent/40 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
             >
               <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-accent/10">
                 <ModuleIcon name={module.icon} class="size-5 text-accent" />
               </span>
-              <span class="min-w-0">
-                <span class="block truncate text-sm font-semibold text-ink">{name}</span>
-                <span class="block truncate text-xs text-ink-muted">{tModuleDescription(module.id, module.description)}</span>
-              </span>
+              <span class="min-w-0 truncate text-sm font-semibold text-ink">{name}</span>
             </a>
             {#if editing}
               <div class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
@@ -195,7 +192,7 @@
         <li>
           <button
             type="button"
-            class="flex h-full min-h-[4.75rem] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-surface-3 bg-surface-1 px-4 py-3 text-sm font-medium text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+            class="flex h-full min-h-16 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-surface-3 bg-surface-1 px-4 py-3 text-sm font-medium text-ink-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
             aria-haspopup="dialog"
             aria-expanded={picking}
             onclick={() => (picking = !picking)}

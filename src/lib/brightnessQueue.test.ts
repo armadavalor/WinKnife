@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brightnessWriteDelay, createBrightnessQueue, hasMonitorContrast, relativeBrightness } from "./brightnessQueue.ts";
+import { brightnessWriteDelay, createBrightnessQueue, groupBrightness, hasMonitorContrast, readSyncMode, relativeBrightness } from "./brightnessQueue.ts";
 
 test("brightness starts at most once per 100 ms for a display", () => {
   assert.equal(brightnessWriteDelay(0, -Infinity, false, true), 0);
@@ -61,4 +61,12 @@ test("profiles can wait for both the in-flight and final queued value", async ()
   finishFirst();
   await idle;
   assert.deepEqual(calls, [10, 25]);
+});
+
+test("the dashboard's one slider honours Equal and Keep differences", () => {
+  assert.deepEqual(groupBrightness([60, 30], 80, "equal"), [80, 80]);
+  assert.deepEqual(groupBrightness([60, 30], 80, "relative"), [80, 50]);
+  assert.deepEqual(groupBrightness([60, 30], 10, "relative"), [10, 0]);
+  assert.equal(readSyncMode("equal"), "equal");
+  assert.equal(readSyncMode(null), "relative");
 });

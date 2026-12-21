@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { autostartGet, autostartSet } from "$lib/api";
+  import TitleInfo from "$lib/components/TitleInfo.svelte";
   import { t } from "$lib/i18n";
 
   let enabled = $state<boolean>();
@@ -25,19 +26,18 @@
 </script>
 
 <div class="flex flex-col gap-1">
-  <label class="flex items-center justify-between gap-4 text-sm text-ink">
-    {t("autostart.label")}
+  <div class="flex items-center justify-between gap-4">
+    <TitleInfo title={t("autostart.label")} info={t("autostart.hint")} for="autostart" />
     <input
+      id="autostart"
       type="checkbox"
       role="switch"
       class="switch"
       checked={enabled ?? false}
       disabled={enabled === undefined || busy}
-      aria-describedby="autostart-hint"
       onchange={(event) => void toggle(event.currentTarget.checked)}
     />
-  </label>
-  <p id="autostart-hint" class="text-xs text-ink-muted">{t("autostart.hint")}</p>
+  </div>
   {#if failed}
     <p role="alert" class="text-xs text-risk-review">{t("autostart.error")}</p>
   {/if}
