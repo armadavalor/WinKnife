@@ -29,3 +29,13 @@ export function pinnedModules<T extends { id: string }>(
 ): T[] {
   return pinned.flatMap((id) => modules.filter((m) => m.id === id));
 }
+
+/** The list with `id` moved `by` places (clamped); unknown ids change nothing. */
+export function movePinned(pinned: readonly string[], id: string, by: number): string[] {
+  const from = pinned.indexOf(id);
+  if (from < 0) return [...pinned];
+  const to = Math.max(0, Math.min(pinned.length - 1, from + by));
+  const next = pinned.filter((other) => other !== id);
+  next.splice(to, 0, id);
+  return next;
+}

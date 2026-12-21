@@ -3,7 +3,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { categoryOf, groupByCategory, pickCategory } from "./categories.ts";
+import { categoryOf, groupByCategory, groupForNav, pickCategory } from "./categories.ts";
 
 const tools = [
   { id: "cleaner", category: "cleanup" },
@@ -37,4 +37,23 @@ test("pickCategory keeps the wanted tab only while it has tools", () => {
   assert.equal(pickCategory(groups, "power"), "cleanup");
   assert.equal(pickCategory(groups, null), "cleanup");
   assert.equal(pickCategory([], "network"), null);
+});
+
+test("groupForNav merges clean-up and files, and leaves Desktop tools out", () => {
+  const groups = groupForNav([
+    { id: "treemap", category: "files" },
+    { id: "cleaner", category: "cleanup" },
+    { id: "wallpaper", category: "system" },
+    { id: "tweaks", category: "system" },
+    { id: "monitor-brightness", category: "system" },
+    { id: "startup", category: "apps" },
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.group, g.modules.map((m) => m.id)]),
+    [
+      ["storage", ["treemap", "cleaner"]],
+      ["system", ["tweaks"]],
+      ["apps", ["startup"]],
+    ],
+  );
 });

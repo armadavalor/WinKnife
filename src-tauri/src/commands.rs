@@ -4468,6 +4468,21 @@ pub async fn wallpaper_import<R: Runtime>(
     .await
 }
 
+/// A listed package's `thumbnail.jpg` bytes, or `None` when it has none.
+///
+/// # Errors
+/// Returns an error for an unknown package or when settings cannot be read.
+#[tauri::command(async)]
+pub fn wallpaper_thumbnail<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    id: String,
+) -> Result<Option<Vec<u8>>, ApiError> {
+    guarded("wallpaper_thumbnail", || {
+        Ok(wallpaper::thumbnail(&app, &db, &id)?)
+    })
+}
+
 /// Remove a package from the list and use the pilot if it was selected.
 ///
 /// # Errors

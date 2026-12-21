@@ -458,6 +458,7 @@ fn application_commands<R: tauri::Runtime>(
         commands::wallpaper_import,
         commands::wallpaper_unlist,
         commands::wallpaper_set_layout,
+        commands::wallpaper_thumbnail,
         commands::dashboard_summary,
         commands::start_scan,
         commands::cancel_scan,

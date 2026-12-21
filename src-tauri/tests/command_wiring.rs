@@ -114,6 +114,10 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             args: json!({ "id": "probe-missing-package", "layout": "per-monitor" }),
         },
         Probe {
+            command: "wallpaper_thumbnail",
+            args: json!({ "id": "pilot" }),
+        },
+        Probe {
             command: "wallpaper_unlist",
             args: json!({ "id": "pilot" }),
         },

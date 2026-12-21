@@ -1042,6 +1042,11 @@ export function wallpaperSetLayout(id: string, layout: WallpaperLayout): Promise
   return invoke<WallpaperConfiguration>("wallpaper_set_layout", { id, layout });
 }
 
+/** A package's `thumbnail.jpg` bytes, or null when it ships none. */
+export function wallpaperThumbnail(id: string): Promise<number[] | null> {
+  return invoke<number[] | null>("wallpaper_thumbnail", { id });
+}
+
 /** Current taskbar style preferences and desktop support. */
 export function taskbarStyleGet(): Promise<TaskbarStatus> {
   return invoke<TaskbarStatus>("taskbar_style_get");
