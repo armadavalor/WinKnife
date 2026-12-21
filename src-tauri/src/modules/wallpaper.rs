@@ -28,6 +28,7 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_FILES: usize = 2_000;
 const MAX_DIRECTORIES: usize = 2_000;
+const MAX_THUMBNAIL_BYTES: u64 = 1024 * 1024;
 const CSP: &str = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'; worker-src 'self' blob:; sandbox allow-scripts allow-same-origin";
 
 /// Label shared by the asset protocol and desktop window.
@@ -576,15 +577,41 @@ fn asset_response<R: Runtime>(
     if config.selected()?.id != id || !config.preferences.enabled {
         return None;
     }
-    let root = if id == PILOT {
-        app.path().resource_dir().ok().map(|dir| dir.join("wallpapers/pilot"))
-            .filter(|dir| dir.is_dir())
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("wallpapers/pilot"))
-    } else {
-        app.path().app_data_dir().ok()?.join("wallpapers").join(id)
-    };
-    let file = resolve_asset(&root, &relative).ok()?;
+    let file = resolve_asset(&package_root(app, id)?, &relative).ok()?;
     Some((mime(Path::new(&relative)), read_asset(file).ok()?))
+}
+
+/// Folder of a listed package: the bundled pilot or the imported copy.
+fn package_root<R: Runtime>(app: &tauri::AppHandle<R>, id: &str) -> Option<PathBuf> {
+    if id == PILOT {
+        return Some(
+            app.path().resource_dir().ok().map(|dir| dir.join("wallpapers/pilot"))
+                .filter(|dir| dir.is_dir())
+                .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("wallpapers/pilot")),
+        );
+    }
+    Some(app.path().app_data_dir().ok()?.join("wallpapers").join(id))
+}
+
+/// A package's optional `thumbnail.jpg`, read with the same link and path
+/// checks as the asset protocol; missing or over 1 MiB means none.
+fn read_thumbnail(root: &Path) -> Option<Vec<u8>> {
+    let file = resolve_asset(root, "thumbnail.jpg").ok()?;
+    if file.metadata().ok()?.len() > MAX_THUMBNAIL_BYTES {
+        return None;
+    }
+    read_asset(file).ok()
+}
+
+/// Preview image of a listed package for the settings page.
+///
+/// # Errors
+/// Returns an error for a package that is not in the list.
+pub fn thumbnail<R: Runtime>(app: &tauri::AppHandle<R>, db: &Database, id: &str) -> Result<Option<Vec<u8>>> {
+    if !load(db)?.packages.iter().any(|package| package.id == id) {
+        return Err(invalid("Unknown wallpaper package.").into());
+    }
+    Ok(package_root(app, id).and_then(|root| read_thumbnail(&root)))
 }
 
 /// Sidebar entry for wallpaper settings.
@@ -618,6 +645,18 @@ mod tests {
         let config = set_layout(&db, PILOT, Layout::PerMonitor).unwrap();
         assert_eq!(config.selected().map(|pack| pack.layout), Some(Layout::PerMonitor));
         assert!(set_layout(&db, "missing", Layout::PerMonitor).is_err());
+    }
+
+    #[test]
+    fn thumbnails_are_optional_small_plain_files() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        assert_eq!(read_thumbnail(dir.path()), None);
+        fs::write(dir.path().join("thumbnail.jpg"), b"jpeg")?;
+        assert_eq!(read_thumbnail(dir.path()), Some(b"jpeg".to_vec()));
+        let oversized = usize::try_from(MAX_THUMBNAIL_BYTES).unwrap_or(usize::MAX) + 1;
+        fs::write(dir.path().join("thumbnail.jpg"), vec![0_u8; oversized])?;
+        assert_eq!(read_thumbnail(dir.path()), None);
+        Ok(())
     }
 
     #[test]

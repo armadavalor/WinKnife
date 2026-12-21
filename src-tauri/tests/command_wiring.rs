@@ -114,6 +114,23 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             args: json!({ "id": "probe-missing-package", "layout": "per-monitor" }),
         },
         Probe {
+            command: "close_behavior_get",
+            args: json!({}),
+        },
+        Probe {
+            command: "close_behavior_set",
+            args: json!({ "behavior": "ask" }),
+        },
+        // "ask" is refused before anything runs; "quit" would end the test process.
+        Probe {
+            command: "window_close_choice",
+            args: json!({ "choice": "ask", "remember": false }),
+        },
+        Probe {
+            command: "wallpaper_thumbnail",
+            args: json!({ "id": "pilot" }),
+        },
+        Probe {
             command: "wallpaper_unlist",
             args: json!({ "id": "pilot" }),
         },

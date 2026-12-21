@@ -25,18 +25,20 @@
 </script>
 
 <div class="flex flex-col gap-1">
-  <label class="flex items-center gap-3 text-sm text-ink">
+  <label class="flex items-center justify-between gap-4 text-sm text-ink">
+    {t("autostart.label")}
     <input
       type="checkbox"
       role="switch"
+      class="switch"
       checked={enabled ?? false}
       disabled={enabled === undefined || busy}
+      aria-describedby="autostart-hint"
       onchange={(event) => void toggle(event.currentTarget.checked)}
     />
-    {t("autostart.label")}
   </label>
-  <p class="pl-7 text-xs text-ink-muted">{t("autostart.hint")}</p>
+  <p id="autostart-hint" class="text-xs text-ink-muted">{t("autostart.hint")}</p>
   {#if failed}
-    <p role="alert" class="pl-7 text-xs text-risk-review">{t("autostart.error")}</p>
+    <p role="alert" class="text-xs text-risk-review">{t("autostart.error")}</p>
   {/if}
 </div>

@@ -159,6 +159,7 @@ export const EVENTS = {
   monitorBrightnessChanged: "monitor-brightness:changed",
   repairOutput: "repair:output",
   updateProgress: "update:progress",
+  closeRequested: "window:close-requested",
 } as const;
 
 /* -------------------------------------------------------------------------
@@ -991,6 +992,27 @@ export function onShutdownTick(
  * A second launch forwarded a `--module`: call {@link takeLaunchRoute}.
  * No payload; the route is pulled so it is opened once.
  */
+/** What closing the window does while something runs from the tray. */
+export type CloseBehavior = "ask" | "tray" | "quit";
+
+export function closeBehaviorGet(): Promise<CloseBehavior> {
+  return invoke<CloseBehavior>("close_behavior_get");
+}
+
+export function closeBehaviorSet(behavior: CloseBehavior): Promise<CloseBehavior> {
+  return invoke<CloseBehavior>("close_behavior_set", { behavior });
+}
+
+/** Answer the close question: hide to the tray or quit, optionally remembered. */
+export function windowCloseChoice(choice: "tray" | "quit", remember: boolean): Promise<void> {
+  return invoke<void>("window_close_choice", { choice, remember });
+}
+
+/** The backend asks the window what closing should do. */
+export function onCloseRequested(handler: () => void): Promise<UnlistenFn> {
+  return subscribe<null>(EVENTS.closeRequested, () => handler());
+}
+
 export function onLaunchNavigate(handler: () => void): Promise<UnlistenFn> {
   return subscribe<null>(EVENTS.launchNavigate, () => handler());
 }
@@ -1040,6 +1062,11 @@ export function autostartSet(enabled: boolean): Promise<boolean> {
 /** Choose how a wallpaper package spans the monitors. */
 export function wallpaperSetLayout(id: string, layout: WallpaperLayout): Promise<WallpaperConfiguration> {
   return invoke<WallpaperConfiguration>("wallpaper_set_layout", { id, layout });
+}
+
+/** A package's `thumbnail.jpg` bytes, or null when it ships none. */
+export function wallpaperThumbnail(id: string): Promise<number[] | null> {
+  return invoke<number[] | null>("wallpaper_thumbnail", { id });
 }
 
 /** Current taskbar style preferences and desktop support. */
