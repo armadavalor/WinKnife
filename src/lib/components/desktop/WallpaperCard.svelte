@@ -154,7 +154,7 @@
 <section
   id="wallpaper"
   aria-labelledby="wallpaper-title"
-  class="flex scroll-mt-6 flex-col gap-4 rounded-2xl border border-surface-3 bg-surface-1 p-5 shadow-sm"
+  class="flex scroll-mt-6 flex-col gap-4 rounded-2xl border border-surface-3/60 panel p-5 shadow-sm"
 >
   <header class="flex items-center justify-between gap-4">
     <h2 id="wallpaper-title" class="flex items-center gap-2.5 text-lg font-semibold text-ink">
@@ -314,7 +314,7 @@
             {:else}
               <ul class="grid max-h-96 gap-2 overflow-y-auto sm:grid-cols-2">
                 {#each engineProjects as project (project.path)}
-                  <li class="flex gap-3 rounded-lg border border-surface-3 bg-surface-1 p-2">
+                  <li class="flex gap-3 rounded-lg border border-surface-3/60 panel p-2">
                     <div class="aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-surface-2">
                       {#if previews[project.path]}
                         <img src={previews[project.path]} alt="" class="size-full object-cover" />

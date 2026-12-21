@@ -117,7 +117,7 @@
   {/if}
 
   <section
-    class="flex flex-col items-center gap-3 rounded-xl border border-surface-2 bg-surface-1 px-6 py-10"
+    class="flex flex-col items-center gap-3 rounded-xl border border-surface-3/60 panel px-6 py-10"
   >
     {#if store.status.active}
       <p class="text-xs uppercase tracking-wider text-ink-faint">
@@ -148,7 +148,7 @@
     </button>
   </section>
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <div class="flex flex-col gap-2">
       <span class="text-xs font-medium uppercase tracking-wider text-ink-faint">
         {t("shutdown.actionLabel")}

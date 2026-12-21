@@ -102,7 +102,7 @@
     </p>
   {/if}
 
-  <section class="flex flex-col gap-2 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-2 rounded-xl border border-surface-3/60 panel p-6">
     <span class="text-xs font-medium uppercase tracking-wider text-ink-faint">
       {t("restorePoint.statusLabel")}
     </span>
@@ -114,7 +114,7 @@
     {/if}
   </section>
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <div class="flex flex-col gap-2">
       <label
         class="text-xs font-medium uppercase tracking-wider text-ink-faint"

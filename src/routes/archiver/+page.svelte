@@ -87,7 +87,7 @@
 
   {#if store.step === "idle"}
     <section
-      class="flex flex-col items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col items-start gap-4 rounded-xl border border-surface-3/60 panel p-6"
     >
       <label class="flex w-full max-w-xl flex-col gap-1 text-sm">
         <span class="text-ink-muted">{t("archiver.rootLabel")}</span>
@@ -113,7 +113,7 @@
     </section>
   {:else if store.step === "scanning"}
     <section
-      class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6"
     >
       <p class="text-sm" role="status">{t("archiver.scanning")}</p>
       <ProgressBar label={t("archiver.scanning")} pct={null} />
@@ -131,7 +131,7 @@
     </section>
   {:else if store.step === "moving"}
     <section
-      class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6"
     >
       <p class="text-sm" role="status">{t("archiver.moving")}</p>
       <ProgressBar label={t("archiver.moving")} pct={null} />
@@ -146,7 +146,7 @@
     </section>
   {:else if store.step === "done" && store.report}
     <section
-      class="flex flex-col items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col items-start gap-4 rounded-xl border border-surface-3/60 panel p-6"
     >
       <h2 class="text-lg font-semibold tracking-tight">{t("archiver.doneTitle")}</h2>
       <p class="text-sm text-ink-muted">
@@ -188,7 +188,7 @@
     </section>
   {:else if store.step === "review" && result}
     <section
-      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-2 bg-surface-1 px-5 py-4"
+      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-3/60 panel px-5 py-4"
     >
       <p class="flex-1 text-sm leading-relaxed">
         {t("archiver.summary", {
@@ -241,7 +241,7 @@
       {/if}
 
       <ul
-        class="divide-y divide-surface-2 rounded-xl border border-surface-2 bg-surface-1"
+        class="divide-y divide-surface-2 rounded-xl border border-surface-3/60 panel"
       >
         {#each visibleFindings as finding (finding.id)}
           {@const rec = store.recommendationFor(finding)}

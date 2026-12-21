@@ -10,7 +10,7 @@ test("values clamp to the readable range", () => {
 });
 
 test("garbage falls back", () => {
-  assert.equal(parseOpacity(null, PANEL_DEFAULT), 60);
-  assert.equal(parseOpacity("abc", PANEL_DEFAULT), 60);
-  assert.equal(parseOpacity("80", PANEL_DEFAULT), 80);
+  assert.equal(parseOpacity(null, PANEL_DEFAULT), 80);
+  assert.equal(parseOpacity("abc", PANEL_DEFAULT), 80);
+  assert.equal(parseOpacity("70", PANEL_DEFAULT), 70);
 });

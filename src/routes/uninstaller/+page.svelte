@@ -102,7 +102,7 @@
 
   {#if store.step === "idle"}
     <section
-      class="flex flex-col items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col items-start gap-4 rounded-xl border border-surface-3/60 panel p-6"
     >
       <div class="flex items-center gap-2">
         <button
@@ -117,7 +117,7 @@
     </section>
   {:else if store.step === "scanning"}
     <section
-      class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6"
     >
       <p class="text-sm" role="status">{t("uninstaller.scanning")}</p>
       <ProgressBar label={t("uninstaller.scanning")} pct={store.pct} />
@@ -138,7 +138,7 @@
   {:else if store.step === "done" && store.report}
     {@const stopped = stopSummary(store.report.items)}
     <section
-      class="flex flex-col items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col items-start gap-4 rounded-xl border border-surface-3/60 panel p-6"
     >
       <h2 class="text-lg font-semibold tracking-tight">
         {t("uninstaller.doneTitle")}
@@ -186,7 +186,7 @@
     </section>
   {:else if store.step === "review" && result}
     <section
-      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-2 bg-surface-1 px-5 py-4"
+      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-3/60 panel px-5 py-4"
     >
       <p class="flex-1 text-sm leading-relaxed">
         {t("uninstaller.summary", {
@@ -236,7 +236,7 @@
       {/if}
 
       <ul
-        class="divide-y divide-surface-2 rounded-xl border border-surface-2 bg-surface-1"
+        class="divide-y divide-surface-2 rounded-xl border border-surface-3/60 panel"
       >
         {#each visibleFindings as finding (finding.id)}
           {@const rec = store.recommendationFor(finding)}

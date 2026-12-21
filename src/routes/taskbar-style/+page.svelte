@@ -8,5 +8,5 @@
 <div class="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
   <PageHeader title={t("module.taskbar-style.name")} info={t("module.taskbar-style.description")} />
   <TaskbarCard />
-  <div class="rounded-2xl border border-surface-3 bg-surface-1 p-5 shadow-sm"><StartWithWindows /></div>
+  <div class="rounded-2xl border border-surface-3/60 panel p-5 shadow-sm"><StartWithWindows /></div>
 </div>

@@ -219,7 +219,7 @@
 <section
   id="monitor-brightness"
   aria-labelledby="brightness-title"
-  class="flex scroll-mt-6 flex-col gap-4 rounded-2xl border border-surface-3 bg-surface-1 p-5 shadow-sm"
+  class="flex scroll-mt-6 flex-col gap-4 rounded-2xl border border-surface-3/60 panel p-5 shadow-sm"
 >
   <header class="flex items-center justify-between gap-4">
     <h2 id="brightness-title" class="flex items-center gap-2.5 text-lg font-semibold text-ink">

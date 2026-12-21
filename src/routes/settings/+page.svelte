@@ -210,12 +210,12 @@
 <div class="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
   <PageHeader title={t("settings.title")} info={t("settings.subtitle")} />
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <StartWithWindows />
     <CloseBehaviorSetting />
   </section>
 
-  <section class="rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="rounded-xl border border-surface-3/60 panel p-6">
     <TitleInfo tag="h2" title={t("settings.appearanceTitle")} info={t("settings.appearanceSubtitle")} />
 
     <div
@@ -367,7 +367,7 @@
     </div>
   </section>
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <TitleInfo tag="h2" title={t("settings.sidebarTitle")} info={t("settings.sidebarSubtitle")} />
 
     <ul class="grid gap-x-6 gap-y-2 sm:grid-cols-2">
@@ -388,7 +388,7 @@
     </ul>
   </section>
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <TitleInfo tag="h2" title={t("update.settingsTitle")} info={t("update.settingsExplain")} />
     <div class="flex items-center gap-3">
       <input
@@ -403,7 +403,7 @@
     </div>
   </section>
 
-  <section class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6">
     <TitleInfo tag="h2" title={t("about.title")} info={t("about.verify")} />
     <p class="text-xs leading-relaxed text-ink-muted">{t("about.official")}</p>
     <h3 class="mt-1 text-sm text-ink">{t("about.neverTitle")}</h3>
@@ -428,7 +428,7 @@
   {:else}
     {@const settings = store.settings}
 
-    <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
       <TitleInfo tag="h2" title={t("settings.packsTitle")} info={t("settings.packsSubtitle")} />
 
       <ul class="flex flex-col divide-y divide-surface-2">
@@ -455,7 +455,7 @@
       </ul>
     </section>
 
-    <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
       <h2 class="text-sm font-semibold text-ink">{t("settings.duplicatesTitle")}</h2>
 
       <div class="flex flex-col gap-1">
@@ -479,7 +479,7 @@
       </div>
     </section>
 
-    <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
       <h2 class="text-sm font-semibold text-ink">{t("settings.quarantineTitle")}</h2>
 
       <div class="flex flex-col gap-1">
@@ -542,7 +542,7 @@
       {/if}
     </div>
 
-    <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
       <TitleInfo tag="h2" title={t("settings.profileTitle")} info={t("settings.profileSubtitle")} />
 
       <div class="flex flex-wrap gap-2">

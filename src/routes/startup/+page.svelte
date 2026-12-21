@@ -131,7 +131,7 @@
   {#if store.status === "loading" || store.status === "idle"}
     <LoadingNote text={t("startup.loading")} />
   {:else if store.status === "error"}
-    <div class="flex flex-col items-start gap-3 rounded-xl border border-surface-3 bg-surface-1 p-5">
+    <div class="flex flex-col items-start gap-3 rounded-xl border border-surface-3/60 panel p-5">
       <p class="text-sm">{t("startup.loadError")}</p>
       <button
         type="button"
@@ -178,7 +178,7 @@
       {#each shownEntries as entry (entry.id)}
         {@const rating = store.ratingOf(entry)}
         <li
-          class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-4 {entry.osOwned
+          class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-3/60 panel p-4 {entry.osOwned
             ? 'opacity-60'
             : ''}"
         >

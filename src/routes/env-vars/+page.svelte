@@ -213,7 +213,7 @@
 
 {#snippet variable(v: EnvVar)}
   {@const flagged = v.entries.filter((e) => e.flags.length > 0).length}
-  <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-4">
+  <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-3/60 panel p-4">
     <div class="min-w-0 flex-1">
       <p class="flex flex-wrap items-center gap-2">
         <span class="select-text font-medium font-mono text-sm">{v.name}</span>
@@ -274,7 +274,7 @@
   {#if status === "loading" && !listing}
     <LoadingNote text={t("envVars.loading")} />
   {:else if status === "error" && !listing}
-    <div class="flex flex-col items-start gap-3 rounded-xl border border-surface-3 bg-surface-1 p-5">
+    <div class="flex flex-col items-start gap-3 rounded-xl border border-surface-3/60 panel p-5">
       <p class="text-sm">{t("envVars.loadError")}</p>
       <button type="button" class="btn-secondary px-3! py-1.5!" onclick={() => load()}>
         {t("dashboard.retry")}
@@ -295,7 +295,7 @@
     {/if}
 
     {#if pending}
-      <section class="flex flex-col gap-3 rounded-xl border border-accent/40 bg-surface-1 p-5">
+      <section class="flex flex-col gap-3 rounded-xl border border-accent/40 panel p-5">
         <h2 class="text-sm font-semibold">
           {t(pending.change.new ? "envVars.reviewTitle" : "envVars.reviewDeleteTitle", { name: pending.change.name })}
         </h2>
@@ -319,7 +319,7 @@
         </div>
       </section>
     {:else if draft}
-      <section class="flex flex-col gap-3 rounded-xl border border-surface-3 bg-surface-1 p-5">
+      <section class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-5">
         <h2 class="text-sm font-semibold">
           {draft.isNew ? t("envVars.addTitle") : t("envVars.editTitle", { name: draft.name })}
         </h2>
@@ -409,7 +409,7 @@
         <h2 class="text-sm font-semibold">{t("envVars.deletedTitle")}</h2>
         <ul class="flex flex-col gap-2">
           {#each deletedUndo as entry (entry.name)}
-            <li class="flex items-center gap-3 rounded-xl border border-surface-2 bg-surface-1 p-3">
+            <li class="flex items-center gap-3 rounded-xl border border-surface-3/60 panel p-3">
               <span class="flex-1 font-mono text-sm">{entry.name}</span>
               <button type="button" class="btn-secondary px-3! py-1! text-xs!" disabled={busy} onclick={() => undo(entry.name)}>
                 {t("envVars.restore")}

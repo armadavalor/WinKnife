@@ -90,7 +90,7 @@
       <ul class="grid grid-cols-1 gap-3 md:grid-cols-2">
         {#each section.entries as panel (panel.id)}
           <li
-            class="flex items-start justify-between gap-4 rounded-xl border border-surface-2 bg-surface-1 p-4"
+            class="flex items-start justify-between gap-4 rounded-xl border border-surface-3/60 panel p-4"
           >
             <div class="flex min-w-0 flex-col gap-1">
               <span class="text-sm font-medium">{panel.name}</span>

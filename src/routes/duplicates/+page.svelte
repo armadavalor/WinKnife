@@ -168,7 +168,7 @@
 
   {#if store.step === "idle"}
     <section
-      class="flex flex-col items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col items-start gap-4 rounded-xl border border-surface-3/60 panel p-6"
     >
       {#if store.pinnedRoot}
         <p
@@ -218,7 +218,7 @@
     </section>
   {:else if store.step === "scanning"}
     <section
-      class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6"
     >
       <p class="text-sm" role="status">{t("duplicates.scanning")}</p>
       <ProgressBar
@@ -242,7 +242,7 @@
   {:else if store.step === "done" && store.report}
     {@const stopped = stopSummary(store.report.items)}
     <section
-      class="flex flex-col items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6"
+      class="flex flex-col items-start gap-4 rounded-xl border border-surface-3/60 panel p-6"
     >
       <h2 class="text-lg font-semibold tracking-tight">
         {t("duplicates.doneTitle")}
@@ -292,7 +292,7 @@
     </section>
   {:else if store.step === "review" && images}
     <section
-      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-2 bg-surface-1 px-5 py-4"
+      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-3/60 panel px-5 py-4"
     >
       <p class="flex-1 text-sm leading-relaxed">
         {t("duplicates.images.summary", { groups: images.groups.length })}
@@ -332,7 +332,7 @@
     {/if}
 
     {#each images.groups as group (group.id)}
-      <section class="rounded-xl border border-surface-2 bg-surface-1" data-image-group={group.id}>
+      <section class="rounded-xl border border-surface-3/60 panel" data-image-group={group.id}>
         <header class="px-4 py-3 text-xs text-ink-muted">
           {t("duplicates.images.groupLabel", { count: group.members.length })}
         </header>
@@ -405,7 +405,7 @@
     {@render selectionBar()}
   {:else if store.step === "review" && scan}
     <section
-      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-2 bg-surface-1 px-5 py-4"
+      class="flex flex-wrap items-center gap-4 rounded-xl border border-surface-3/60 panel px-5 py-4"
     >
       <p class="flex-1 text-sm leading-relaxed">
         {t("duplicates.summary", {
@@ -508,7 +508,7 @@
               .filter((c) => !store.isKeeper(set, c))
               .map((c) => { const rec = store.recommendationFor(c); return rec ? tReason(rec) : ""; }),
           )}
-          <section class="rounded-xl border border-surface-2 bg-surface-1">
+          <section class="rounded-xl border border-surface-3/60 panel">
             <header class="flex items-center gap-3 px-4 py-3">
               <button
                 type="button"
@@ -627,7 +627,7 @@
         </div>
         {#each folderGroups as group (group.id)}
           <section
-            class="rounded-xl border border-surface-2 bg-surface-1"
+            class="rounded-xl border border-surface-3/60 panel"
             data-folder-group={group.id}
           >
             <header class="flex flex-wrap items-center gap-3 px-4 py-3">

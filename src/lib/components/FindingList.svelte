@@ -160,7 +160,7 @@
       {@const open = !collapsed.has(group.packId)}
       {@const limit = shownIn(group.packId)}
       {@const hidden = Math.max(0, group.rows.length - limit)}
-      <section class="rounded-xl border border-surface-2 bg-surface-1">
+      <section class="rounded-xl border border-surface-3/60 panel">
         <header
           class="flex items-center gap-3 border-b border-surface-2 px-4 py-3"
           class:border-b-0={!open}

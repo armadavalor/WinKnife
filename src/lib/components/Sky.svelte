@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * Procedural backdrop. Dark theme halftone: an engraved indigo sky with
-   * cumulus clouds over an olive hill (textures baked once, then only drifted).
-   * Light theme halftone and ASCII: the clouds-over-a-hill dot/glyph raster.
+   * Procedural backdrop. Halftone (both themes): an engraved indigo sky with
+   * cumulus clouds over an olive hill (textures baked once, then only drifted);
+   * the light theme only whitens the UI on top. ASCII: the clouds-over-a-hill glyph raster.
    * One canvas, 2D calls only (no image loads, so the production CSP is
    * untouched). Capped at ~20 fps, paused while the window is hidden or
    * unfocused, and a single still frame when animations are off.
@@ -79,7 +79,7 @@
     atlas = null;
   }
 
-  const engraved = (): boolean => mode === "halftone" && palette === DARK;
+  const engraved = (): boolean => mode === "halftone";
 
   /** Size the canvas for the current style: small and stretched for the engraving, DPR-sharp otherwise. */
   function sizeCanvas(): void {

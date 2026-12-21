@@ -18,7 +18,9 @@
 </script>
 
 <header class="flex items-center justify-between gap-4">
-  <TitleInfo tag="h1" {title} {info} class="text-2xl font-semibold tracking-tight" />
+  <div class="on-sky min-w-0">
+    <TitleInfo tag="h1" {title} {info} class="text-2xl font-semibold tracking-tight" />
+  </div>
   {#if actions}
     <div class="flex items-center gap-2">{@render actions()}</div>
   {/if}

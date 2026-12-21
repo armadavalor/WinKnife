@@ -168,7 +168,7 @@
       {:else}
         <ul class="flex flex-col gap-2">
           {#each shown as row (keyOf(row))}
-            <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-4">
+            <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-3/60 panel p-4">
               <div class="min-w-0 flex-1">
                 <p class="flex flex-wrap items-center gap-2">
                   <span class="font-medium">{row.processName}</span>
@@ -225,7 +225,7 @@
       {/if}
     </div>
 
-    <section class="flex flex-col items-start gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
+    <section class="flex flex-col items-start gap-3 rounded-xl border border-surface-3/60 panel p-6">
       <span class="text-xs font-medium uppercase tracking-wider text-ink-faint">
         {t("network.flushTitle")}
       </span>

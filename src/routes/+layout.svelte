@@ -117,7 +117,7 @@
   {t("nav.skipToContent")}
 </a>
 
-<div class="relative isolate flex h-screen w-screen flex-col overflow-hidden">
+<div class="relative isolate flex h-screen w-screen flex-col overflow-hidden" data-sky={backdrop.value}>
   <!-- Decorative: moving accent light, then film grain. Neither takes clicks or layout. -->
   {#if backdrop.value === "light"}
     <div class="bg-glow pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
