@@ -1,7 +1,7 @@
 <!-- durum: aktif -->
 # Demo GIF script
 
-Two GIFs for the README. Short beats a complete tour: the main GIF proves the promise "analyze first, nothing is deleted without consent, everything is reversible". The second one shows the v0.2.0 tools.
+Two GIFs for the README. Short beats a complete tour: the main GIF proves the promise "analyze first, nothing is deleted without consent, cleaned files can be restored". The second one shows the v0.2.0 tools.
 
 ## Recording setup
 - 1280×800 window, dark theme, English UI, 100% DPI scaling. Hide the taskbar clock and notifications (Focus Assist on).
@@ -23,7 +23,7 @@ Two GIFs for the README. Short beats a complete tour: the main GIF proves the pr
 | 3 | 5–9 s | Cleaner results | Hover a green (Safe) group, open one item's reason, then hover an amber (Needs review) item | Every suggestion says why; risky items are not pre-selected |
 | 4 | 9–12 s | Cleaner | Leave only the green groups ticked, click **Clean**, confirm | You decide; the total size freed is visible |
 | 5 | 12–16 s | Quarantine drawer | Open the drawer: the items are listed with a date | "Deleted" items went to quarantine, not to oblivion |
-| 6 | 16–20 s | Quarantine drawer | Click **Restore** on one item → toast "restored" | Everything is reversible |
+| 6 | 16–20 s | Quarantine drawer | Click **Restore** on one item → toast "restored" | Cleaned files can be restored |
 
 End frame: hold for 1 s on the restored toast.
 
