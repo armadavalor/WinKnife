@@ -1,6 +1,6 @@
 //! WinKnife — modular Windows utility.
 //!
-//! Analyze first, never delete without consent, everything reversible.
+//! Analyze first, never delete without consent, quarantine before removal.
 //!
 //! This is the crate root and the composition root: it decides which concrete
 //! implementations the rest of the app gets. In particular it is the **only**

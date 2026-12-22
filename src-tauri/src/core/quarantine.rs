@@ -1,7 +1,7 @@
 //! Quarantine: the only way anything leaves its original place.
 //!
 //! Why this file exists before any feature does: the promise of this app is
-//! "everything reversible". Quarantine is that promise in code. Nothing else in
+//! "quarantine before removal". This is that promise in code. Nothing else in
 //! the crate is allowed to call `fs::remove_*` on user data — there is a test
 //! (`no_other_module_removes_user_data`) that walks the crate's own source and
 //! fails the build if anyone tries (ARCHITECTURE section 6, CONTRIBUTING.md hard
