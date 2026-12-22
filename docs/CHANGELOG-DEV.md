@@ -3135,3 +3135,25 @@ Explorer runs `winknife.exe --new-note` and creates no file. Per-user, off by
 default; the switch removes every value and the uninstaller hook
 (`installer/hooks.nsh`) removes the keys, except during an update. `--new-note`
 starts a note without the main window, also when WinKnife was not running.
+
+## 2026-12-23 — Sticky notes: formatting toolbar and a simpler menu
+
+**Built.**
+- Selecting text shows a toolbar beside it: bold (Ctrl+B), heading, text colour,
+  highlight, line spacing (`src/lib/components/note/NoteEditor.svelte`).
+- Note settings have their own button in the header. The options menu is a small
+  popup: paper, reminder as a list, place as a list (with "only with this app"),
+  roll up, trash. The header buttons show only while the note is used.
+
+**Decisions.**
+- The text stays plain; formatting is a list of ranges beside it (`marks` in
+  `Content`). Old notes load unchanged, search and copying work as before, and an
+  older version still reads the text.
+- The textarea over a styled copy cannot change letter widths, so the editor is
+  now CodeMirror 6 (`src/lib/note-editor.ts`). It draws the ranges as decorations
+  and keeps them in its undo history.
+- Colours are stored by name and have a light and a dark value, so formatted text
+  stays readable when the paper changes.
+
+**Deferred.** Formatting is not copied with the text, and the cards on the Desktop
+page show notes without it.
