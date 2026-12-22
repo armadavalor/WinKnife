@@ -19,7 +19,7 @@ Every finding comes with a reason. Every removal goes to quarantine first.
 
 </div>
 
-**Status:** twenty-six tools; current release v0.7.0. Interface in English and Turkish.
+**Status:** twenty-six tools; current release v0.7.1. Interface in English and Turkish.
 
 | Tool | What works |
 | --- | --- |
@@ -123,7 +123,7 @@ CI must run them without opt-outs. The local opt-out and its limitations are
 recorded in [release instructions](docs/RELEASING.md).
 
 The executable is built at `src-tauri/target/release/winknife.exe`; it needs
-its `rules/` resources beside it. Use the portable ZIP when distributing it.
+its `rules/` and `wallpapers/` resources beside it. Use the portable ZIP when distributing it.
 Application data remains in Windows roaming app data under `com.winknife.app`;
 “portable” means no installer, not that user data travels with the executable.
 

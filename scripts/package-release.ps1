@@ -15,7 +15,14 @@ if (!(Test-Path -LiteralPath $exe)) { throw 'Build the production executable fir
 if (Test-Path -LiteralPath $outDir) { throw 'release-artifacts already exists; archive or review it before packaging again.' }
 New-Item -ItemType Directory -Path $stage, $outDir | Out-Null
 Copy-Item -LiteralPath $exe -Destination $stage
-Copy-Item -LiteralPath (Join-Path $repoRoot 'rules') -Destination $stage -Recurse
+# The same resource folders the installer ships, so the two cannot drift apart.
+$tauriRoot = Join-Path $repoRoot 'src-tauri'
+$resources = (Get-Content -LiteralPath (Join-Path $tauriRoot 'tauri.conf.json') -Raw | ConvertFrom-Json).bundle.resources
+foreach ($resource in $resources.PSObject.Properties) {
+    $target = Join-Path $stage $resource.Value
+    New-Item -ItemType Directory -Path $target -Force | Out-Null
+    Copy-Item -Path (Join-Path $tauriRoot "$($resource.Name)*") -Destination $target -Recurse
+}
 foreach ($name in @('LICENSE', 'README.md', 'README.tr.md')) {
     Copy-Item -LiteralPath (Join-Path $repoRoot $name) -Destination $stage
 }

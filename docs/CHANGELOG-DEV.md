@@ -3158,11 +3158,15 @@ starts a note without the main window, also when WinKnife was not running.
 **Deferred.** Formatting is not copied with the text, and the cards on the Desktop
 page show notes without it.
 
-## 2026-12-23 — Version 0.7.0
+## 2026-12-23 — Version 0.7.1 (0.7.0 tagged, not published)
 
 **Built.** Version bump, release notes for #134 to #155, both READMEs at 26 tools.
 `install-smoke.yml` can test a draft (`release_run`) and update an older release
 through the app's own updater (`update_from`, `scripts/qa/update-smoke.mjs`).
 
-**Deferred.** The winget manifest for 0.7.0 waits until the 0.5.0 submission is
+**Fixed.** The portable ZIP of the 0.7.0 draft had no `wallpapers/pilot`, because
+`package-release.ps1` copied only `rules`. It now copies every folder listed under
+`bundle.resources`, and `install-smoke.yml` compares the ZIP with an installed copy.
+
+**Deferred.** The winget manifest for 0.7.1 waits until the 0.5.0 submission is
 accepted; the manifest check is skipped for a version without one.

@@ -140,7 +140,7 @@ jobs:
           $notes = @"
           Release candidate. Read docs/RELEASING.md before publishing.
 
-          The portable ZIP includes the required rules directory. Windows WebView2 is required.
+          Keep the folders of the portable ZIP beside the program. Windows WebView2 is required.
           SHA-256 checksums are attached in SHA256SUMS.txt.
           Fresh-VM acceptance and VirusTotal result links must be recorded before publication.
           "@
