@@ -8,6 +8,9 @@
     "render:mp4": "remotion render src/index.ts Demo out/demo.mp4 --codec=h264"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "5.3.1",
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@fontsource-variable/familjen-grotesk": "5.3.1",
     "@remotion/cli": "4.0.539",
     "@remotion/motion-blur": "4.0.539",
     "@remotion/transitions": "4.0.539",
