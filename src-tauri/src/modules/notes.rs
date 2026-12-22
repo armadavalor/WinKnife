@@ -1,0 +1,482 @@
+//! Sticky notes: small windows with text, checklists, sums and reminders.
+//!
+//! Each note is one settings row (`note.<id>`), so a damaged row costs one
+//! note and a new field needs no migration. Edits land in memory and reach the
+//! database once a second; closing a note keeps it in the list, deleting moves
+//! it to the trash, and only the trash can remove it for good.
+
+pub(crate) mod window;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use serde::{Deserialize, Serialize};
+
+use crate::core::db::Database;
+use crate::core::error::Result;
+use crate::core::module::{ModuleCapabilities, ModuleCategory, ModuleManifest, ToolModule};
+use crate::core::settings;
+
+const KEY_PREFIX: &str = "note.";
+/// About 20 pages; a note is not a document. Mirrored in `NoteEditor.svelte`.
+const MAX_TEXT_CHARS: usize = 60_000;
+const MAX_NOTES: usize = 500;
+
+/// Sidebar entry for sticky notes.
+#[derive(Default)]
+pub struct NotesModule;
+
+impl ToolModule for NotesModule {
+    fn id(&self) -> &'static str {
+        "notes"
+    }
+
+    fn manifest(&self) -> ModuleManifest {
+        ModuleManifest {
+            id: "notes".into(),
+            name: "Sticky notes".into(),
+            description: "Notes on the desktop with checklists, sums and reminders.".into(),
+            icon: "note".into(),
+            category: ModuleCategory::System,
+            capabilities: ModuleCapabilities::NONE,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Paper {
+    #[default]
+    Straw,
+    Shell,
+    Sage,
+    Sky,
+    Lilac,
+    Ink,
+}
+
+/// Where a note sits among other windows.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Layer {
+    #[default]
+    Normal,
+    /// Above everything.
+    Top,
+    /// Behind everything, on the desktop.
+    Desktop,
+}
+
+/// The part a note's own window edits. Times are Unix milliseconds.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Content {
+    pub(crate) text: String,
+    pub(crate) paper: Paper,
+    pub(crate) layer: Layer,
+    /// Rolled up to its title.
+    pub(crate) folded: bool,
+    pub(crate) remind_at: Option<i64>,
+    /// The reminder went off and nobody has answered it yet.
+    pub(crate) due: bool,
+    /// Show the note only while this app is in front (see `front_app`).
+    pub(crate) app: Option<String>,
+}
+
+/// A note as stored and as the interface sees it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Note {
+    pub(crate) id: String,
+    #[serde(flatten)]
+    pub(crate) content: Content,
+    /// Whether its window is on the desktop.
+    pub(crate) open: bool,
+    pub(crate) trashed_at: Option<i64>,
+    updated_at: i64,
+    /// Screen pixels.
+    pub(crate) position: Option<(i32, i32)>,
+    /// Unscaled size of the unfolded window.
+    pub(crate) size: Option<(u32, u32)>,
+}
+
+impl Note {
+    /// The first line with something in it, without its checkbox.
+    pub(crate) fn title(&self) -> &str {
+        self.content
+            .text
+            .lines()
+            .map(|line| line.trim_start_matches(['☐', '☑']).trim())
+            .find(|line| !line.is_empty())
+            .unwrap_or_default()
+    }
+
+    /// Whether the note belongs on screen while `front` has the focus; `None`
+    /// for a note that is not tied to an app. A due reminder always shows.
+    pub(crate) fn visible_with(&self, front: &str) -> Option<bool> {
+        let app = self.content.app.as_ref()?;
+        Some(self.content.due || app == front)
+    }
+}
+
+#[derive(Default)]
+struct State {
+    notes: BTreeMap<String, Note>,
+    /// Ids whose row is behind memory; one that is gone from `notes` is deleted.
+    dirty: BTreeSet<String>,
+}
+
+/// All notes, in memory and on their way to the database.
+#[derive(Default)]
+pub struct NotesService {
+    state: Mutex<State>,
+    /// Held from snapshot to written, so an older snapshot never lands last.
+    writing: Mutex<()>,
+}
+
+impl NotesService {
+    /// Load every note. A row that cannot be read is left alone and skipped.
+    pub(crate) fn load(db: &Database) -> Self {
+        let rows = db.with(|conn| {
+            let mut query =
+                conn.prepare("SELECT key, value FROM settings WHERE key LIKE 'note.%'")?;
+            let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            Ok(rows.collect::<std::result::Result<Vec<(String, String)>, _>>()?)
+        });
+        let rows = rows.unwrap_or_else(|error| {
+            tracing::warn!(%error, "the sticky notes could not be loaded");
+            Vec::new()
+        });
+        let mut state = State::default();
+        for (key, value) in rows {
+            let id = key.trim_start_matches(KEY_PREFIX).to_owned();
+            match serde_json::from_str::<Note>(&value) {
+                Ok(note) => {
+                    state.notes.insert(id.clone(), Note { id, ..note });
+                }
+                Err(error) => tracing::warn!(%error, note = %id, "skipping an unreadable note"),
+            }
+        }
+        Self {
+            state: Mutex::new(state),
+            writing: Mutex::default(),
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Change one note and queue it for saving. `false` when it does not exist.
+    fn change(&self, id: &str, change: impl FnOnce(&mut Note)) -> bool {
+        let mut state = self.state();
+        let Some(note) = state.notes.get_mut(id) else {
+            return false;
+        };
+        change(note);
+        state.dirty.insert(id.to_owned());
+        true
+    }
+
+    /// Every note, the last edited first.
+    pub(crate) fn list(&self) -> Vec<Note> {
+        let mut notes: Vec<Note> = self.state().notes.values().cloned().collect();
+        notes.sort_by_key(|note| std::cmp::Reverse(note.updated_at));
+        notes
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Option<Note> {
+        self.state().notes.get(id).cloned()
+    }
+
+    /// Notes with a window, now or at the next start.
+    pub(crate) fn open_notes(&self) -> Vec<Note> {
+        let state = self.state();
+        state.notes.values().filter(|n| n.open).cloned().collect()
+    }
+
+    /// Whether quitting would take something from the user: a note on screen
+    /// or a reminder that would not go off.
+    pub(crate) fn needs_the_app(&self) -> bool {
+        self.state()
+            .notes
+            .values()
+            .any(|note| note.open || note.content.remind_at.is_some())
+    }
+
+    /// Start an empty note in the paper used last. `None` when the list is full.
+    pub(crate) fn create(&self, now: i64) -> Option<Note> {
+        let mut state = self.state();
+        if state.notes.len() >= MAX_NOTES {
+            return None;
+        }
+        let last = state.notes.values().max_by_key(|note| note.updated_at);
+        let paper = last.map(|note| note.content.paper).unwrap_or_default();
+        let note = Note {
+            id: uuid::Uuid::new_v4().to_string(),
+            content: Content {
+                paper,
+                ..Content::default()
+            },
+            open: true,
+            updated_at: now,
+            ..Note::default()
+        };
+        state.dirty.insert(note.id.clone());
+        state.notes.insert(note.id.clone(), note.clone());
+        Some(note)
+    }
+
+    /// Take over what the note's window shows. `false` when it is too long.
+    pub(crate) fn edit(&self, id: &str, content: Content, now: i64) -> bool {
+        if content.text.chars().count() > MAX_TEXT_CHARS {
+            return false;
+        }
+        self.change(id, |note| {
+            if note.content.text != content.text {
+                note.updated_at = now;
+            }
+            note.content = content;
+        });
+        true
+    }
+
+    pub(crate) fn set_position(&self, id: &str, position: (i32, i32)) {
+        self.change(id, |note| note.position = Some(position));
+    }
+
+    /// Remember a new window size; a folded note keeps its unfolded height.
+    pub(crate) fn set_size(&self, id: &str, width: u32, height: u32) {
+        self.change(id, |note| {
+            let height = match note.size {
+                _ if !note.content.folded => height,
+                Some((_, unfolded)) => unfolded,
+                None => return,
+            };
+            note.size = Some((width, height));
+        });
+    }
+
+    /// Put a note on the desktop, out of the trash too.
+    pub(crate) fn open(&self, id: &str) -> bool {
+        self.change(id, |note| {
+            note.open = true;
+            note.trashed_at = None;
+        })
+    }
+
+    /// Put a note away. One that was never written in is not worth keeping.
+    pub(crate) fn close(&self, id: &str) {
+        let blank = self
+            .get(id)
+            .is_some_and(|note| note.content.text.trim().is_empty());
+        if blank {
+            self.remove(id);
+        } else {
+            self.change(id, |note| {
+                note.open = false;
+                note.content.due = false;
+            });
+        }
+    }
+
+    pub(crate) fn trash(&self, id: &str, now: i64) {
+        self.close(id);
+        self.change(id, |note| {
+            note.trashed_at = Some(now);
+            note.content.remind_at = None;
+        });
+    }
+
+    pub(crate) fn restore(&self, id: &str) {
+        self.change(id, |note| note.trashed_at = None);
+    }
+
+    /// Delete for good; only a note in the trash.
+    pub(crate) fn delete(&self, id: &str) -> bool {
+        let trashed = self.get(id).is_some_and(|note| note.trashed_at.is_some());
+        if trashed {
+            self.remove(id);
+        }
+        trashed
+    }
+
+    fn remove(&self, id: &str) {
+        let mut state = self.state();
+        state.notes.remove(id);
+        state.dirty.insert(id.to_owned());
+    }
+
+    /// Reminders whose time has come, marked due. Each goes off once, also
+    /// when its time passed while the app was closed.
+    pub(crate) fn ring(&self, now: i64) -> Vec<Note> {
+        let mut state = self.state();
+        let State { notes, dirty } = &mut *state;
+        notes
+            .values_mut()
+            .filter(|note| note.content.remind_at.is_some_and(|at| at <= now))
+            .map(|note| {
+                note.content.remind_at = None;
+                note.content.due = true;
+                note.open = true;
+                dirty.insert(note.id.clone());
+                note.clone()
+            })
+            .collect()
+    }
+
+    pub(crate) fn is_dirty(&self) -> bool {
+        !self.state().dirty.is_empty()
+    }
+
+    /// Write what changed since the last time; kept for a retry when it fails.
+    pub(crate) fn flush(&self, db: &Database) -> Result<()> {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let rows: Vec<(String, Option<Note>)> = {
+            let mut state = self.state();
+            std::mem::take(&mut state.dirty)
+                .into_iter()
+                .map(|id| {
+                    let note = state.notes.get(&id).cloned();
+                    (id, note)
+                })
+                .collect()
+        };
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let written = db.with(|conn| {
+            let transaction = conn.unchecked_transaction()?;
+            for (id, note) in &rows {
+                let key = format!("{KEY_PREFIX}{id}");
+                match note {
+                    Some(note) => settings::set_json(&transaction, &key, note)?,
+                    None => settings::clear(&transaction, &key)?,
+                }
+            }
+            Ok(transaction.commit()?)
+        });
+        if written.is_err() {
+            let ids = rows.into_iter().map(|(id, _)| id);
+            self.state().dirty.extend(ids);
+        }
+        written
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::db;
+
+    fn database() -> Database {
+        Database::new(db::open_in_memory().unwrap())
+    }
+
+    fn text(text: &str) -> Content {
+        Content {
+            text: text.into(),
+            ..Content::default()
+        }
+    }
+
+    fn write(service: &NotesService, words: &str) -> String {
+        let id = service.create(1).unwrap().id;
+        assert!(service.edit(&id, text(words), 2));
+        id
+    }
+
+    #[test]
+    fn notes_come_back_after_a_restart_and_a_damaged_row_costs_only_itself() {
+        let db = database();
+        let service = NotesService::load(&db);
+        let id = write(&service, "☑ milk\n☐ bread");
+        service.set_position(&id, (-1500, 40));
+        service.flush(&db).unwrap();
+        db.with(|conn| settings::set_raw(conn, "note.broken", "{\"paper\":\"gold\"}"))
+            .unwrap();
+
+        let again = NotesService::load(&db);
+        let notes = again.list();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].title(), "milk");
+        assert_eq!(notes[0].position, Some((-1500, 40)));
+        assert!(notes[0].open);
+        let broken = db.with(|conn| settings::get_raw(conn, "note.broken"));
+        assert!(broken.unwrap().is_some(), "left for a version that reads it");
+    }
+
+    #[test]
+    fn closing_keeps_a_note_and_only_the_trash_deletes_it() {
+        let db = database();
+        let service = NotesService::load(&db);
+        let id = write(&service, "keep me");
+        service.close(&id);
+        assert!(!service.get(&id).unwrap().open);
+        assert!(!service.delete(&id), "not in the trash");
+        service.trash(&id, 5);
+        service.restore(&id);
+        assert!(service.get(&id).unwrap().trashed_at.is_none());
+        service.trash(&id, 6);
+        service.flush(&db).unwrap();
+        assert!(service.delete(&id));
+        service.flush(&db).unwrap();
+        assert!(NotesService::load(&db).list().is_empty());
+
+        let blank = service.create(7).unwrap().id;
+        service.close(&blank);
+        assert!(service.get(&blank).is_none(), "nothing was written in it");
+    }
+
+    #[test]
+    fn a_reminder_goes_off_once_even_when_late() {
+        let service = NotesService::default();
+        let id = write(&service, "call");
+        let content = Content {
+            remind_at: Some(100),
+            ..text("call")
+        };
+        service.edit(&id, content, 3);
+        service.close(&id);
+        assert!(service.needs_the_app());
+        assert!(service.ring(99).is_empty());
+        let rung = service.ring(5000);
+        assert_eq!(rung.len(), 1);
+        assert!(rung[0].open && rung[0].content.due);
+        assert!(service.ring(5001).is_empty());
+    }
+
+    #[test]
+    fn a_note_tied_to_an_app_shows_with_it_or_when_due() {
+        let mut note = Note::default();
+        assert_eq!(note.visible_with("chrome"), None);
+        note.content.app = Some("photoshop".into());
+        assert_eq!(note.visible_with("chrome"), Some(false));
+        assert_eq!(note.visible_with("photoshop"), Some(true));
+        note.content.due = true;
+        assert_eq!(note.visible_with("chrome"), Some(true));
+    }
+
+    #[test]
+    fn folding_keeps_the_unfolded_height() {
+        let service = NotesService::default();
+        let id = write(&service, "roll");
+        service.set_size(&id, 300, 400);
+        let folded = Content {
+            folded: true,
+            ..text("roll")
+        };
+        service.edit(&id, folded, 3);
+        service.set_size(&id, 300, 36);
+        assert_eq!(service.get(&id).unwrap().size, Some((300, 400)));
+    }
+
+    #[test]
+    fn an_oversized_text_is_refused_and_the_old_one_stays() {
+        let service = NotesService::default();
+        let id = write(&service, "short");
+        let long = "x".repeat(MAX_TEXT_CHARS + 1);
+        assert!(!service.edit(&id, text(&long), 9));
+        assert_eq!(service.get(&id).unwrap().content.text, "short");
+    }
+}

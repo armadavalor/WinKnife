@@ -3077,3 +3077,34 @@ shows the window in 150–420 ms and the UI is ready in 550–850 ms.
 - Page headers are gone from every page: the title bar already names the page. `PageHeader` now renders a screen-reader-only `h1` and hands its info text to a small `pageInfo` store; the title bar shows it as an (i) next to the page name (`TitleInfo`). Pages without info show no (i).
 - Dashboard pins are uniform frosted tiles (same glass as `.panel`, accent icon). In edit mode tiles reorder by pointer drag (drop onto another tile takes its place) or Alt+←/→, unpin with a corner × or Delete, and unpinned tools appear as dashed tiles to click and pin. `movePinnedTo` replaces `movePinned` and has unit tests.
 - Tool search is an inline combobox in the sidebar: results drop under the box with icon, name and group; Ctrl+K focuses it. The modal is removed.
+
+## 2026-12-22 — Wallpaper pacing, displays, sticky notes
+
+**Wallpaper.** `playback.js` skipped a frame whenever the animation callback came
+a little early, so a 30 fps cap ran at 24 with every fourth gap twice as long. It
+now paces against a schedule: 28.8 fps, all gaps 35 ms. `covered()` is decided per
+monitor and passed to `host.html`, so one covered screen rests while the other
+plays (GPU 9.4 → 6.5 % on the test pack with one of two covered; 0 fps with both).
+The per-second tick reads a cached config, and the WAL is truncated to 8 MiB.
+
+**Displays** (`modules/displays.rs`, `core/platform/displays/`). Layouts go through
+`SetDisplayConfig`, always validated first. A layout that has never been kept on
+this machine asks in a native dialog for 15 s and is reverted without an answer;
+the previous layout is stored before the change, so Undo survives a restart. The
+tray menu moved from `lib.rs` to `tray.rs` and is localised.
+
+**Sticky notes** (`modules/notes.rs`, `modules/notes/window.rs`, `/note`). One
+frameless window per note, one settings row per note, written at most once a
+second and on exit. `may_call` in `lib.rs` limits a `note-*` window to the
+`note_*` commands, which only ever act on that window's own note. Text is plain:
+tasks are `☐`/`☑` characters. Sums use a small parser (`src/lib/notes.ts`), no
+`eval`. The shell moved from `+layout.svelte` to `Shell.svelte` so a note does
+not load it.
+
+- All windows now share `BROWSER_ARGS` with `--process-per-site`: three notes plus
+  the main window went from 624 to 382 MB working set. A crash of that renderer
+  takes the main window and the notes together; the texts are kept in Rust.
+- tao's `always_on_bottom` refuses any raise, which hid due reminders. Notes on
+  the desktop are sent to the back with `SetWindowPos` instead.
+- Not exercised on real hardware: switching a screen off (validation only).
+- Deferred: snapping, syncing and pictures in notes.

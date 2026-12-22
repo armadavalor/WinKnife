@@ -253,6 +253,7 @@ fn build_window<R: Runtime>(
         .focusable(false)
         .devtools(false)
         .use_https_scheme(true)
+        .additional_browser_args(crate::BROWSER_ARGS)
         .initialization_script_for_all_frames(include_str!("../../../wallpapers/playback.js"))
         .on_navigation(|url| url.as_str() == "about:blank" || is_origin(url))
         .on_new_window(|_, _| NewWindowResponse::Deny)

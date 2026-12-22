@@ -1034,6 +1034,30 @@ export interface KeepAwakeStatus {
   display: boolean;
 }
 
+/** Where a note sits among other windows. */
+export type NoteLayer = "normal" | "top" | "desktop";
+
+/** The part of a sticky note its own window edits. Times are Unix milliseconds. */
+export interface NoteContent {
+  text: string;
+  paper: "straw" | "shell" | "sage" | "sky" | "lilac" | "ink";
+  layer: NoteLayer;
+  /** Rolled up to its title. */
+  folded: boolean;
+  remindAt: number | null;
+  /** The reminder went off and nobody has answered it yet. */
+  due: boolean;
+  /** Shown only while this app is in front. */
+  app: string | null;
+}
+
+export interface Note extends NoteContent {
+  id: string;
+  open: boolean;
+  trashedAt: number | null;
+  updatedAt: number;
+}
+
 /** The four choices of the Windows + P menu. */
 export type DisplayTopology = "internal" | "clone" | "extend" | "external";
 

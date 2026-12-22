@@ -14,6 +14,7 @@ use crate::core::platform::{confirm_within, PanelLauncher, SystemPanelLauncher};
 use crate::core::{db::Database, settings};
 use crate::modules::displays::{Change, DisplaysService, DisplaysView, Refusal};
 use crate::modules::monitor_brightness::{tray_profiles, MonitorBrightnessService};
+use crate::modules::notes::window as notes;
 use crate::modules::shutdown_timer::{format_remaining, ShutdownTimer};
 
 const TRAY_ID: &str = "winknife-tray";
@@ -23,6 +24,8 @@ const ITEM_QUIT: &str = "quit";
 const ITEM_BRIGHTNESS: &str = "brightness-open";
 const ITEM_BRIGHTNESS_UNDO: &str = "brightness-undo";
 const BRIGHTNESS_PREFIX: &str = "brightness-profile:";
+const ITEM_NOTE_NEW: &str = "note-new";
+const ITEM_NOTES_SHOW: &str = "notes-show";
 const ITEM_DISPLAYS: &str = "displays-open";
 const ITEM_DISPLAYS_UNDO: &str = "displays-undo";
 const ITEM_DISPLAYS_CAST: &str = "displays-cast";
@@ -56,7 +59,7 @@ const CONFIRM_SECS: u32 = 15;
 /// The interface language, stored because the tray also starts without a window.
 const KEY_LOCALE: &str = "app.tray_locale";
 
-fn turkish<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(crate) fn turkish<R: Runtime>(app: &AppHandle<R>) -> bool {
     crate::managed_database(app)
         .and_then(|db| db.with(|conn| settings::get_raw(conn, KEY_LOCALE)).ok())
         .flatten()
@@ -79,8 +82,13 @@ fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &item(ITEM_SHOW, "Open WinKnife", "WinKnife'ı aç")?,
             &item(ITEM_CANCEL, "Cancel timer", "Zamanlayıcıyı iptal et")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(ITEM_NOTE_NEW, "New note", "Yeni not")?,
+            &item(ITEM_NOTES_SHOW, "Bring notes to front", "Notları öne getir")?,
+            &PredefinedMenuItem::separator(app)?,
             &displays_menu(app, tr)?,
             &brightness_menu(app, tr)?,
+            &PredefinedMenuItem::separator(app)?,
             &item(ITEM_QUIT, "Quit", "Çıkış")?,
         ],
     )
@@ -253,6 +261,12 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         ITEM_CANCEL => cancel_timer(app),
         ITEM_BRIGHTNESS => open_module(app, "monitor-brightness"),
         ITEM_BRIGHTNESS_UNDO => change_brightness(app, None),
+        ITEM_NOTE_NEW => {
+            if !notes::create(app) {
+                open_module(app, "notes");
+            }
+        }
+        ITEM_NOTES_SHOW => notes::show_all(app),
         ITEM_DISPLAYS => open_module(app, "displays"),
         ITEM_DISPLAYS_UNDO => displays_clicked(app, Change::Undo),
         ITEM_DISPLAYS_CAST => {
@@ -396,6 +410,7 @@ pub(crate) fn displays_changed<R: Runtime>(app: &AppHandle<R>) {
             tracing::warn!(%error, "the tray menu could not be updated");
         }
         let _ = app.emit("displays:changed", ());
+        notes::keep_on_screen(&app);
     });
 }
 

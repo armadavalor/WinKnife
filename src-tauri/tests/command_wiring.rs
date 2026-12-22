@@ -507,6 +507,51 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             command: "displays_cast",
             args: json!({}),
         },
+        Probe {
+            command: "notes_list",
+            args: json!({}),
+        },
+        Probe {
+            command: "notes_open",
+            args: json!({ "id": "probe-missing-note" }),
+        },
+        Probe {
+            command: "notes_trash",
+            args: json!({ "id": "probe-missing-note" }),
+        },
+        Probe {
+            command: "notes_restore",
+            args: json!({ "id": "probe-missing-note" }),
+        },
+        Probe {
+            command: "notes_delete",
+            args: json!({ "id": "probe-missing-note" }),
+        },
+        Probe {
+            command: "note_new",
+            args: json!({}),
+        },
+        // Refused: the main window is not a note.
+        Probe {
+            command: "note_get",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_edit",
+            args: json!({ "content": { "text": "probe", "paper": "sage" } }),
+        },
+        Probe {
+            command: "note_close",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_trash",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_apps",
+            args: json!({}),
+        },
         // Read-only: the backend answers with no adapters while disarmed.
         Probe {
             command: "dns_state",

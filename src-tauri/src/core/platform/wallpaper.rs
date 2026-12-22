@@ -474,6 +474,22 @@ unsafe extern "system" fn collect_covered(window: HWND, data: LPARAM) -> BOOL {
     BOOL(1)
 }
 
+/// Suspended Store apps and windows on another virtual desktop stay "visible"
+/// but are cloaked by the compositor.
+pub(super) unsafe fn cloaked(window: HWND) -> bool {
+    let mut cloaked = 0_u32;
+    // SAFETY: the attribute is one u32 and the buffer is that size.
+    let known = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    known.is_ok() && cloaked != 0
+}
+
 /// The monitor this top-level window hides completely, if any: maximized over
 /// the work area, or full screen. Overlays that only look full screen (click
 /// through, layered, never focused) do not count unless they are in front.
@@ -516,16 +532,7 @@ unsafe fn covered_monitor(window: HWND) -> Option<Rect> {
         if !(covers || maximized || shell_fullscreen) {
             return None;
         }
-        // Suspended Store apps and windows on another virtual desktop stay
-        // "visible" but are cloaked by the compositor.
-        let mut cloaked = 0_u32;
-        let known = DwmGetWindowAttribute(
-            window,
-            DWMWA_CLOAKED,
-            (&raw mut cloaked).cast(),
-            size_of::<u32>() as u32,
-        );
-        if known.is_ok() && cloaked != 0 {
+        if cloaked(window) {
             return None;
         }
         let mut class = [0u16; 32];

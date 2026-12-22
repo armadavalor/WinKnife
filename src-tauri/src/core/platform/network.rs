@@ -93,6 +93,9 @@ pub(crate) fn port_from_net(raw: u32) -> u16 {
 }
 
 #[cfg(windows)]
+pub(super) use imp::exe_path;
+
+#[cfg(windows)]
 mod imp {
     use std::collections::HashMap;
     use std::ffi::c_void;
@@ -256,7 +259,7 @@ mod imp {
             .collect()
     }
 
-    fn exe_path(pid: u32) -> Option<PathBuf> {
+    pub(crate) fn exe_path(pid: u32) -> Option<PathBuf> {
         // PID 0 (idle) and 4 (System) have no image to open.
         if pid <= 4 {
             return None;

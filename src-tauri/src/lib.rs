@@ -130,6 +130,15 @@ impl PendingLaunchRoute {
     }
 }
 
+/// The browser arguments of every window. WebView2 refuses a window whose
+/// arguments differ from those of the browser already running, so there is one
+/// set. All but the last are wry's own defaults; `--process-per-site` puts the
+/// main window and all sticky notes in one renderer instead of ~65 MB each. The
+/// wallpaper is another site and keeps its own.
+pub(crate) const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+     --autoplay-policy=no-user-gesture-required --process-per-site";
+
 /// Emitted to the UI when a forwarded launch left a route to open.
 pub const LAUNCH_NAVIGATE: &str = "launch:navigate";
 
@@ -424,6 +433,7 @@ pub fn manage_state<R: tauri::Runtime>(
     app.manage(modules::taskbar_style::TaskbarStyle::build(
         &database, dry_run,
     ));
+    app.manage(Arc::new(modules::notes::NotesService::load(&database)));
     app.manage(database);
     app.manage(Arc::clone(&timer));
     app.manage(Arc::new(modules::keep_awake::build(app, dry_run)));
@@ -450,14 +460,22 @@ pub fn invoke_handler<R: tauri::Runtime>(
 ) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     let dispatch = application_commands::<R>();
     move |invoke: tauri::ipc::Invoke<R>| {
-        if invoke.message.webview_ref().label() != "main" {
+        let label = invoke.message.webview_ref().label();
+        if !may_call(label, invoke.message.command()) {
             invoke
                 .resolver
-                .reject("The wallpaper window has no IPC access.");
+                .reject("This window has no access to that command.");
             return true;
         }
         dispatch(invoke)
     }
+}
+
+/// The main window may call everything, a sticky note only the `note_*`
+/// commands, and any other window (the wallpaper) nothing.
+fn may_call(label: &str, command: &str) -> bool {
+    label == "main"
+        || (label.starts_with(modules::notes::window::LABEL_PREFIX) && command.starts_with("note_"))
 }
 
 fn application_commands<R: tauri::Runtime>(
@@ -573,6 +591,17 @@ fn application_commands<R: tauri::Runtime>(
         commands::displays_preset_save,
         commands::displays_preset_delete,
         commands::displays_cast,
+        commands::notes_list,
+        commands::notes_open,
+        commands::notes_trash,
+        commands::notes_restore,
+        commands::notes_delete,
+        commands::note_new,
+        commands::note_get,
+        commands::note_edit,
+        commands::note_close,
+        commands::note_trash,
+        commands::note_apps,
         commands::unlocker_query,
         commands::unlocker_request_close,
         commands::elevation_status,
@@ -728,6 +757,7 @@ pub fn run() {
                 api.prevent_exit();
             }
             if matches!(event, tauri::RunEvent::Exit) {
+                modules::notes::window::flush(handle);
                 if let Some(taskbar) = handle.try_state::<modules::taskbar_style::TaskbarStyle>() {
                     taskbar.shutdown();
                 }
@@ -749,6 +779,7 @@ fn spawn_ticker(
 ) {
     let started = std::time::Instant::now();
     let mut next_scheduled_scan = started + SCHEDULED_SCAN_FIRST;
+    let mut notes_restored = false;
     tauri::async_runtime::spawn(async move {
         loop {
             tokio_sleep(TICK_INTERVAL).await;
@@ -758,12 +789,14 @@ fn spawn_ticker(
                     spawn_scheduled_scan(app.clone());
                 }
             }
-            #[cfg(windows)]
             if started.elapsed() >= wallpaper_after {
+                #[cfg(windows)]
                 modules::wallpaper::desktop::Engine::schedule(&app);
+                if !std::mem::replace(&mut notes_restored, true) {
+                    modules::notes::window::restore(&app);
+                }
+                modules::notes::window::tick(&app);
             }
-            #[cfg(not(windows))]
-            let _ = (started, wallpaper_after);
             match timer.tick(chrono::Utc::now()) {
                 Tick::Idle => tray::set_tooltip(&app, None),
                 Tick::Counting {
@@ -900,7 +933,9 @@ mod window {
             .find(|window| window.label == "main")
             .cloned()
             .ok_or(tauri::Error::WindowNotFound)?;
-        let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+        let window = WebviewWindowBuilder::from_config(app, &config)?
+            .additional_browser_args(crate::BROWSER_ARGS)
+            .build()?;
         restore_and_track(app, &window);
         Ok(window)
     }
@@ -973,7 +1008,10 @@ mod window {
             )
             .unwrap_or(false)
         });
-        wallpaper || taskbar || autostart
+        let notes = app
+            .try_state::<std::sync::Arc<crate::modules::notes::NotesService>>()
+            .is_some_and(|notes| notes.needs_the_app());
+        wallpaper || taskbar || autostart || notes
     }
 
     /// Remember the main window's geometry, if it is open.
@@ -1085,6 +1123,15 @@ mod tests {
             main["visible"], false,
             "shown only after its geometry is restored"
         );
+    }
+
+    #[test]
+    fn each_window_reaches_only_its_own_commands() {
+        assert!(may_call("main", "execute_plan"));
+        assert!(may_call("note-1", "note_edit"));
+        assert!(!may_call("note-1", "notes_delete"));
+        assert!(!may_call("note-1", "execute_plan"));
+        assert!(!may_call("wallpaper", "note_get"));
     }
 
     #[test]

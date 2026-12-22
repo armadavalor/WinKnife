@@ -17,6 +17,17 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 - **Display profiles** — apply built-in or saved per-display profiles and undo
   changes with one click. The tray offers profiles and quick brightness
   levels. Display capability cards show available hardware controls and DDC/CI details.
+- **Displays** — the Windows + P choices, a switch for every connected screen and
+  saved layouts, on the Desktop page and in the tray menu. A layout WinKnife has
+  not seen before is undone after 15 seconds unless you keep it.
+- **Sticky notes** — notes on the desktop with checklists, sums (`1250 * 12 =`)
+  and reminders. A note can stay on top, lie on the desktop or show only while
+  one app is in front. Deleted notes wait in a trash.
+
+### Changed
+
+- **Live wallpaper** — frames are evenly spaced at the chosen rate, and a screen
+  covered by a window pauses on its own instead of only when all are covered.
 
 ## [0.6.0] — 2026-11-02
 

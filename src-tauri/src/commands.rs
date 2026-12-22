@@ -65,6 +65,7 @@ use crate::modules::monitor_brightness::{
     BrightnessBatch, BrightnessProfile, BrightnessProfiles, MonitorBrightnessRow,
     MonitorBrightnessService,
 };
+use crate::modules::notes::{window as note_window, Content, Note, NotesService};
 use crate::modules::repair::{RepairOutcome, RepairService, RepairTool, RepairToolInfo};
 use crate::modules::restore_point::{CreateOutcome, RestorePointService, RestorePointStatus};
 use crate::modules::scheduled_scan::{
@@ -4066,6 +4067,157 @@ pub fn displays_preset_delete<R: tauri::Runtime>(
 #[tauri::command]
 pub fn displays_cast() -> Result<(), ApiError> {
     guarded("displays_cast", || Ok(crate::tray::open_cast()?))
+}
+
+/* -------------------------------------------------------------------------
+ * Sticky notes. `notes_*` belong to the main window; `note_*` may also be
+ * called by a note's own window, which can only reach itself.
+ * ---------------------------------------------------------------------- */
+
+fn own_note<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<String, ApiError> {
+    window
+        .label()
+        .strip_prefix(note_window::LABEL_PREFIX)
+        .map(str::to_owned)
+        .ok_or_else(|| ApiError::new("notes_no_window", "Only a note's window can do that."))
+}
+
+/// Every note, the trash included, the last edited first.
+#[tauri::command]
+pub fn notes_list(notes: State<'_, Arc<NotesService>>) -> Result<Vec<Note>, ApiError> {
+    guarded("notes_list", || Ok(notes.list()))
+}
+
+/// Put a note on the desktop, or bring it to the front.
+#[tauri::command]
+pub async fn notes_open<R: tauri::Runtime>(app: AppHandle<R>, id: String) -> Result<(), ApiError> {
+    guarded_async("notes_open", async {
+        note_window::show(&app, id, true);
+        Ok(())
+    })
+    .await
+}
+
+/// Move a note to the trash; it can be restored from there.
+#[tauri::command]
+pub async fn notes_trash<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    id: String,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("notes_trash", async {
+        notes.trash(&id, note_window::now());
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Take a note out of the trash.
+#[tauri::command]
+pub fn notes_restore(id: String, notes: State<'_, Arc<NotesService>>) -> Result<(), ApiError> {
+    guarded("notes_restore", || {
+        notes.restore(&id);
+        Ok(())
+    })
+}
+
+/// Delete a note for good. Refused unless it is in the trash.
+#[tauri::command]
+pub fn notes_delete(id: String, notes: State<'_, Arc<NotesService>>) -> Result<(), ApiError> {
+    guarded("notes_delete", || {
+        if notes.delete(&id) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            "notes_not_in_trash",
+            "Only a note in the trash can be deleted for good.",
+        ))
+    })
+}
+
+/// Start a new note.
+#[tauri::command]
+pub async fn note_new<R: tauri::Runtime>(app: AppHandle<R>) -> Result<(), ApiError> {
+    guarded_async("note_new", async {
+        if note_window::create(&app) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            "notes_full",
+            "There are too many notes. Delete some from the trash first.",
+        ))
+    })
+    .await
+}
+
+/// The calling window's note.
+#[tauri::command]
+pub fn note_get<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<Note, ApiError> {
+    guarded("note_get", || {
+        notes
+            .get(&own_note(&window)?)
+            .ok_or_else(|| ApiError::new("notes_unknown", "This note no longer exists."))
+    })
+}
+
+/// Save what the calling window shows.
+#[tauri::command]
+pub async fn note_edit<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    content: Content,
+) -> Result<(), ApiError> {
+    guarded_async("note_edit", async {
+        if note_window::edit(&app, &own_note(&window)?, content) {
+            return Ok(());
+        }
+        Err(ApiError::new("notes_too_long", "This note is too long."))
+    })
+    .await
+}
+
+/// Take the calling window off the desktop; the note stays in the list.
+#[tauri::command]
+pub async fn note_close<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("note_close", async {
+        let id = own_note(&window)?;
+        notes.close(&id);
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Move the calling window's note to the trash.
+#[tauri::command]
+pub async fn note_trash<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("note_trash", async {
+        let id = own_note(&window)?;
+        notes.trash(&id, note_window::now());
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Apps a note can be tied to: those with a window, the last used first.
+#[tauri::command]
+pub fn note_apps() -> Result<Vec<String>, ApiError> {
+    guarded("note_apps", || {
+        Ok(crate::core::platform::foreground::open_apps())
+    })
 }
 
 /* -------------------------------------------------------------------------

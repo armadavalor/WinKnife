@@ -44,6 +44,7 @@
     leftovers: "folder",
     archive: "folder-search",
     monitor: "monitor",
+    note: "sticky-note",
   };
 </script>
 

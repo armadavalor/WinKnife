@@ -189,31 +189,8 @@
     </div>
 
     <div class="flex flex-col gap-3 border-t border-surface-3 pt-4">
-      <TitleInfo title={t("displays.presets")} info={t("displays.presetsHint")} tag="h3" />
       <div class="flex flex-wrap items-center gap-2">
-        {#each view.presets as preset (preset.id)}
-          <span class="flex items-center rounded-lg border {preset.current ? 'border-accent bg-accent-soft' : 'border-surface-3'}">
-            <button
-              type="button"
-              class="rounded-l-lg px-3 py-1.5 text-sm font-medium text-ink outline-none enabled:hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
-              disabled={busy || !preset.available}
-              aria-pressed={preset.current}
-              title={preset.available ? undefined : t("displays.error.displays_not_connected")}
-              onclick={() => void change({ kind: "preset", id: preset.id })}
-            >
-              {preset.name}
-            </button>
-            <button
-              type="button"
-              class="rounded-r-lg p-2 text-ink-muted outline-none hover:bg-surface-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-              disabled={busy}
-              aria-label={t("displays.deletePreset", { name: preset.name })}
-              onclick={() => void run(async () => (await deleteDisplayPreset(preset.id), null))}
-            >
-              <Icon name="x" class="size-3.5" />
-            </button>
-          </span>
-        {/each}
+        <TitleInfo title={t("displays.presets")} info={t("displays.presetsHint")} tag="h3" />
         <form
           class="ml-auto flex flex-wrap gap-2"
           onsubmit={(event) => {
@@ -237,6 +214,31 @@
           />
           <button type="submit" class="btn-outline" disabled={busy || !presetName.trim()}>{t("displays.savePreset")}</button>
         </form>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 empty:hidden">
+        {#each view.presets as preset (preset.id)}
+          <span class="flex items-center rounded-lg border {preset.current ? 'border-accent bg-accent-soft' : 'border-surface-3'}">
+            <button
+              type="button"
+              class="rounded-l-lg px-3 py-1.5 text-sm font-medium text-ink outline-none enabled:hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+              disabled={busy || !preset.available}
+              aria-pressed={preset.current}
+              title={preset.available ? undefined : t("displays.error.displays_not_connected")}
+              onclick={() => void change({ kind: "preset", id: preset.id })}
+            >
+              {preset.name}
+            </button>
+            <button
+              type="button"
+              class="rounded-r-lg p-2 text-ink-muted outline-none hover:bg-surface-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+              disabled={busy}
+              aria-label={t("displays.deletePreset", { name: preset.name })}
+              onclick={() => void run(async () => (await deleteDisplayPreset(preset.id), null))}
+            >
+              <Icon name="x" class="size-3.5" />
+            </button>
+          </span>
+        {/each}
       </div>
       {#if error}
         <p role="alert" class="text-sm text-risk-danger">{error}</p>
