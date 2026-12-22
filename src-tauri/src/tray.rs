@@ -10,7 +10,7 @@ use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::core::platform::displays::Topology;
-use crate::core::platform::{confirm_within, PanelLauncher, SystemPanelLauncher};
+use crate::core::platform::{confirm_within, PanelLauncher, SystemPanelLauncher, SystemRegistry};
 use crate::core::{db::Database, settings};
 use crate::modules::displays::{Change, DisplaysService, DisplaysView, Refusal};
 use crate::modules::monitor_brightness::{tray_profiles, MonitorBrightnessService};
@@ -235,7 +235,24 @@ pub(crate) fn set_locale<R: Runtime>(app: &AppHandle<R>, locale: &str) -> tauri:
             tracing::warn!(%error, "the tray language could not be saved");
         }
     }
+    rename_in_new_menu(app);
     refresh(app)
+}
+
+/// The "Sticky note" entry in Explorer's New menu follows the language too.
+fn rename_in_new_menu<R: Runtime>(app: &AppHandle<R>) {
+    let Ok(exe) = std::env::current_exe().map(|exe| exe.display().to_string()) else {
+        return;
+    };
+    let renamed = crate::new_menu::enabled(&SystemRegistry, &exe).and_then(|on| {
+        if on {
+            crate::new_menu::set(&SystemRegistry, &exe, true, turkish(app))?;
+        }
+        Ok(())
+    });
+    if let Err(error) = renamed {
+        tracing::warn!(%error, "the New menu entry could not be renamed");
+    }
 }
 
 /// Build the tray and its menu.
@@ -308,6 +325,7 @@ fn open_module(app: &AppHandle, module: &str) {
         app,
         &crate::LaunchArgs {
             module: Some(module.to_owned()),
+            ..Default::default()
         },
     );
     crate::show_main(app);

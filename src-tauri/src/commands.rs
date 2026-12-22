@@ -44,7 +44,7 @@ use crate::core::executor::{self, ExecEnvironment};
 use crate::core::history;
 use crate::core::module::{ModuleManifest, ModuleRegistry};
 use crate::core::platform::monitor_brightness::{Control, MonitorCapabilities};
-use crate::core::platform::{PowerAction, RecycleBin, SystemRegistry};
+use crate::core::platform::{fonts, PowerAction, RecycleBin, SystemRegistry};
 use crate::core::quarantine::{
     PurgeReport, Quarantine, QuarantineBatch, QuarantineItem, QuarantineStats, RestoreOutcome,
     RetentionPolicy,
@@ -65,7 +65,7 @@ use crate::modules::monitor_brightness::{
     BrightnessBatch, BrightnessProfile, BrightnessProfiles, MonitorBrightnessRow,
     MonitorBrightnessService,
 };
-use crate::modules::notes::{window as note_window, Content, Note, NotesService};
+use crate::modules::notes::{window as note_window, Content, Note, NotesService, Style};
 use crate::modules::repair::{RepairOutcome, RepairService, RepairTool, RepairToolInfo};
 use crate::modules::restore_point::{CreateOutcome, RestorePointService, RestorePointStatus};
 use crate::modules::scheduled_scan::{
@@ -4077,9 +4077,7 @@ pub fn displays_cast() -> Result<(), ApiError> {
  * ---------------------------------------------------------------------- */
 
 fn own_note<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<String, ApiError> {
-    window
-        .label()
-        .strip_prefix(note_window::LABEL_PREFIX)
+    note_window::note_id(window.label())
         .map(str::to_owned)
         .ok_or_else(|| ApiError::new("notes_no_window", "Only a note's window can do that."))
 }
@@ -4215,6 +4213,111 @@ pub async fn note_trash<R: tauri::Runtime>(
         Ok(())
     })
     .await
+}
+
+/// Open the settings of the calling window's note.
+#[tauri::command]
+pub async fn note_settings<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+) -> Result<(), ApiError> {
+    guarded_async("note_settings", async {
+        note_window::show_settings(&app, &own_note(&window)?);
+        Ok(())
+    })
+    .await
+}
+
+/// Change how the calling window's note looks.
+#[tauri::command]
+pub async fn note_style<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    style: Style,
+) -> Result<(), ApiError> {
+    guarded_async("note_style", async {
+        let id = own_note(&window)?;
+        if note_window::style(&app, &id, style, window.label()) {
+            return Ok(());
+        }
+        Err(ApiError::new("notes_style", "This look cannot be used."))
+    })
+    .await
+}
+
+/// The background picture of the calling window's note, WebP in base64.
+#[tauri::command(async)]
+pub fn note_image<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    db: State<'_, Arc<Database>>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<Option<String>, ApiError> {
+    guarded("note_image", || Ok(notes.image(&db, &own_note(&window)?)?))
+}
+
+/// Set or remove the background picture of the calling window's note.
+#[tauri::command(async)]
+pub fn note_image_set<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    image: Option<String>,
+    db: State<'_, Arc<Database>>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded("note_image_set", || {
+        let id = own_note(&window)?;
+        if !notes.set_image(&db, &id, image.as_deref(), note_window::now())? {
+            return Err(ApiError::new("notes_image", "This picture cannot be used."));
+        }
+        note_window::styled(&app, &id, window.label());
+        Ok(())
+    })
+}
+
+/// Resize the calling window's note, in unscaled pixels.
+#[tauri::command]
+pub async fn note_resize<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    width: u32,
+    height: u32,
+) -> Result<(), ApiError> {
+    guarded_async("note_resize", async {
+        note_window::resize(&app, &own_note(&window)?, width, height);
+        Ok(())
+    })
+    .await
+}
+
+/// Installed font families.
+#[tauri::command(async)]
+pub fn note_fonts() -> Result<Vec<String>, ApiError> {
+    guarded("note_fonts", || Ok(fonts::families()))
+}
+
+/// Whether the desktop's New menu offers a sticky note.
+#[tauri::command(async)]
+pub fn notes_menu_get() -> Result<bool, ApiError> {
+    guarded("notes_menu_get", || {
+        Ok(crate::new_menu::enabled(
+            &SystemRegistry,
+            &current_exe_text()?,
+        )?)
+    })
+}
+
+/// Add the sticky note to the desktop's New menu, or take it out.
+#[tauri::command(async)]
+pub fn notes_menu_set<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    enabled: bool,
+) -> Result<bool, ApiError> {
+    guarded("notes_menu_set", || {
+        let turkish = crate::tray::turkish(&app);
+        let on = crate::new_menu::set(&SystemRegistry, &current_exe_text()?, enabled, turkish)?;
+        crate::core::platform::explorer::file_types_changed();
+        Ok(on)
+    })
 }
 
 /// Apps a note can be tied to: those with a window, the last used first.

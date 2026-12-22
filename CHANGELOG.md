@@ -23,6 +23,11 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 - **Sticky notes** — notes on the desktop with checklists, sums (`1250 * 12 =`)
   and reminders. A note can stay on top, lie on the desktop or show only while
   one app is in front. Deleted notes wait in a trash.
+  Each note has settings for font, size, line spacing, text and background colour,
+  background opacity, a background picture and its width and height.
+- **Sticky note in the New menu** (off by default) — a switch on the Sticky notes
+  card adds "Sticky note" to the menu you get by right-clicking the desktop or a
+  folder and choosing New.
 
 ### Changed
 

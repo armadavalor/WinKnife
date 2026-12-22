@@ -18,6 +18,9 @@ use crate::core::module::{ModuleCapabilities, ModuleCategory, ModuleManifest, To
 use crate::core::settings;
 
 const KEY_PREFIX: &str = "note.";
+const IMAGE_PREFIX: &str = "note-image.";
+/// Characters of base64; the page scales pictures to far less.
+const MAX_IMAGE: usize = 8 * 1024 * 1024;
 /// About 20 pages; a note is not a document. Mirrored in `NoteEditor.svelte`.
 const MAX_TEXT_CHARS: usize = 60_000;
 const MAX_NOTES: usize = 500;
@@ -83,6 +86,60 @@ pub struct Content {
     pub(crate) app: Option<String>,
 }
 
+/// How a note looks, set in its settings window.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Style {
+    /// Font family; empty for the default.
+    font: String,
+    /// CSS pixels.
+    font_size: u32,
+    /// Percent of the font size.
+    line_spacing: u32,
+    /// Of the background, in percent; the text always stays solid.
+    opacity: u32,
+    /// `#rrggbb` instead of the paper's colour.
+    color: Option<String>,
+    /// `#rrggbb` for the text instead of the colour that suits the background.
+    ink: Option<String>,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            font: String::new(),
+            font_size: 15,
+            line_spacing: 145,
+            opacity: 100,
+            color: None,
+            ink: None,
+        }
+    }
+}
+
+impl Style {
+    /// Whether the desktop shows through.
+    fn is_sheer(&self) -> bool {
+        self.opacity < 100
+    }
+
+    /// Within limits that keep a note readable, or at least findable.
+    fn is_valid(&self) -> bool {
+        let hex = |color: &String| {
+            color.strip_prefix('#').is_some_and(|digits| {
+                digits.len() == 6 && digits.chars().all(|c| c.is_ascii_hexdigit())
+            })
+        };
+        let odd = |c: char| c.is_control() || matches!(c, '"' | '\\');
+        self.font.chars().count() <= 64
+            && !self.font.contains(odd)
+            && (8..=72).contains(&self.font_size)
+            && (100..=250).contains(&self.line_spacing)
+            && (10..=100).contains(&self.opacity)
+            && self.color.iter().chain(&self.ink).all(hex)
+    }
+}
+
 /// A note as stored and as the interface sees it.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -90,6 +147,9 @@ pub struct Note {
     pub(crate) id: String,
     #[serde(flatten)]
     pub(crate) content: Content,
+    style: Style,
+    /// When the background picture was set; the picture has its own row.
+    image: Option<i64>,
     /// Whether its window is on the desktop.
     pub(crate) open: bool,
     pub(crate) trashed_at: Option<i64>,
@@ -208,20 +268,23 @@ impl NotesService {
             .any(|note| note.open || note.content.remind_at.is_some())
     }
 
-    /// Start an empty note in the paper used last. `None` when the list is full.
+    /// Start an empty note that looks like the one used last. `None` when the list is full.
     pub(crate) fn create(&self, now: i64) -> Option<Note> {
         let mut state = self.state();
         if state.notes.len() >= MAX_NOTES {
             return None;
         }
         let last = state.notes.values().max_by_key(|note| note.updated_at);
-        let paper = last.map(|note| note.content.paper).unwrap_or_default();
+        let (paper, style) = last
+            .map(|note| (note.content.paper, note.style.clone()))
+            .unwrap_or_default();
         let note = Note {
             id: uuid::Uuid::new_v4().to_string(),
             content: Content {
                 paper,
                 ..Content::default()
             },
+            style,
             open: true,
             updated_at: now,
             ..Note::default()
@@ -250,6 +313,48 @@ impl NotesService {
                 note.content.due = due;
             }
         })
+    }
+
+    /// `false` when the note is gone or the style is out of range.
+    pub(crate) fn set_style(&self, id: &str, style: Style) -> bool {
+        style.is_valid() && self.change(id, |note| note.style = style)
+    }
+
+    /// Store or remove the background picture (WebP in base64). `false` when
+    /// the note is gone or the picture is too large.
+    pub(crate) fn set_image(
+        &self,
+        db: &Database,
+        id: &str,
+        image: Option<&str>,
+        now: i64,
+    ) -> Result<bool> {
+        let base64 = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'=');
+        let accepted =
+            image.is_none_or(|image| image.len() <= MAX_IMAGE && image.bytes().all(base64));
+        if !accepted || self.get(id).is_none() {
+            return Ok(false);
+        }
+        let key = format!("{IMAGE_PREFIX}{id}");
+        db.with(|conn| match image {
+            Some(image) => settings::set_raw(conn, &key, image),
+            None => settings::clear(conn, &key),
+        })?;
+        Ok(self.change(id, |note| {
+            note.image = image.map(|_| now);
+            note.written |= image.is_some();
+        }))
+    }
+
+    pub(crate) fn image(&self, db: &Database, id: &str) -> Result<Option<String>> {
+        db.with(|conn| settings::get_raw(conn, &format!("{IMAGE_PREFIX}{id}")))
+    }
+
+    /// Set the unfolded size from the settings window.
+    pub(crate) fn resize(&self, id: &str, width: u32, height: u32) -> Option<Note> {
+        let size = (width.clamp(200, 4000), height.clamp(120, 4000));
+        self.change(id, |note| note.size = Some(size));
+        self.get(id)
     }
 
     /// Whether this is the first request to close the note's window since it
@@ -368,7 +473,10 @@ impl NotesService {
                 let key = format!("{KEY_PREFIX}{id}");
                 match note {
                     Some(note) => settings::set_json(&transaction, &key, note)?,
-                    None => settings::clear(&transaction, &key)?,
+                    None => {
+                        settings::clear(&transaction, &key)?;
+                        settings::clear(&transaction, &format!("{IMAGE_PREFIX}{id}"))?;
+                    }
                 }
             }
             Ok(transaction.commit()?)
@@ -500,6 +608,42 @@ mod tests {
         service.edit(&id, folded, 3);
         service.set_size(&id, 300, 36);
         assert_eq!(service.get(&id).unwrap().size, Some((300, 400)));
+    }
+
+    #[test]
+    fn a_new_note_takes_over_the_last_look_but_not_the_picture() {
+        let db = database();
+        let service = NotesService::load(&db);
+        let id = write(&service, "first");
+        let style = Style {
+            font: "Tahoma".into(),
+            opacity: 56,
+            color: Some("#e1bee7".into()),
+            ..Style::default()
+        };
+        assert!(service.set_style(&id, style.clone()));
+        for broken in [
+            Style { opacity: 0, ..style.clone() },
+            Style { ink: Some("red;".into()), ..style.clone() },
+            Style { font: "a\", url(x)".into(), ..style.clone() },
+        ] {
+            assert!(!service.set_style(&id, broken));
+        }
+        assert!(service.set_image(&db, &id, Some("UklGRg=="), 3).unwrap());
+        assert!(!service.set_image(&db, &id, Some("<svg>"), 4).unwrap());
+        service.flush(&db).unwrap();
+
+        let service = NotesService::load(&db);
+        assert_eq!(service.list().len(), 1, "a picture is not a note");
+        assert_eq!(service.get(&id).unwrap().image, Some(3));
+        let next = service.create(5).unwrap();
+        assert_eq!((next.style, next.image), (style, None));
+
+        service.trash(&id, 6);
+        assert!(service.image(&db, &id).unwrap().is_some());
+        service.delete(&id);
+        service.flush(&db).unwrap();
+        assert_eq!(service.image(&db, &id).unwrap(), None);
     }
 
     #[test]

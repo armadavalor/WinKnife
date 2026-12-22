@@ -3114,3 +3114,24 @@ not load it.
 - Not exercised on real hardware: switching a screen off (validation only), and
   two graphics adapters (unit test only).
 - Deferred: snapping, syncing and pictures in notes.
+
+## 2026-12-22 — note settings and the New menu
+
+**Note settings** (`/note/settings`, window `note-<id>:style`). `Style` is stored
+beside `Content` and saved by its own command, so a text save that is on its way
+cannot undo a colour. The note itself is the preview. A new note takes over the
+style of the note written in last, not its picture. Pictures are scaled in the
+page to at most 1920 px, sent as WebP and kept in their own row
+(`note-image.<id>`), which goes when the note is deleted for good; nothing is
+written next to the user's file.
+
+- Note windows are transparent and the page paints the background. A see-through
+  note has no shadow: DWM fills the frame of a shadowed window with white behind
+  the page. `follow_opacity` switches it and keeps the page in place.
+- Font names come from GDI (`core/platform/fonts.rs`).
+
+**New menu** (`new_menu.rs`). `.winknife-note` has a `ShellNew\Command`, so
+Explorer runs `winknife.exe --new-note` and creates no file. Per-user, off by
+default; the switch removes every value and the uninstaller hook
+(`installer/hooks.nsh`) removes the keys, except during an update. `--new-note`
+starts a note without the main window, also when WinKnife was not running.

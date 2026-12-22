@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { boxAt, calculate, enter, progress, readLines, sumOf, toggleLine, typedBox, type TextEdit } from "./notes.ts";
+import { boxAt, calculate, colorsOf, enter, progress, readLines, sumOf, toggleLine, typedBox, type TextEdit } from "./notes.ts";
 
 const apply = (text: string, edit: TextEdit | null) => {
   assert.ok(edit);
@@ -66,4 +66,12 @@ test("typed brackets become a box", () => {
 test("progress counts only tasks", () => {
   assert.deepEqual(progress(readLines("list\n☑ a\n☐ b\n  ☑ c", "en")), { done: 2, total: 3 });
   assert.equal(progress(readLines("no tasks", "en")), null);
+});
+
+test("text stays readable on any background unless a colour was chosen for it", () => {
+  const colors = (color: string | null, ink: string | null = null) => colorsOf({ paper: "ink", style: { color, ink } });
+  assert.deepEqual(colors(null), { paper: "#2c313a", ink: "#ece7dc", dark: true });
+  assert.deepEqual(colors("#ffeb3b"), { paper: "#ffeb3b", ink: "#1b1a17", dark: false });
+  assert.deepEqual(colors("#0000ff"), { paper: "#0000ff", ink: "#f7f5f0", dark: true });
+  assert.equal(colors("#ffeb3b", "#c00000").ink, "#c00000");
 });

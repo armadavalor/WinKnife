@@ -78,6 +78,7 @@ import type {
   DisplaysView,
   Note,
   NoteContent,
+  NoteStyle,
   BrightnessProfile,
   BrightnessProfiles,
   ShutdownTick,
@@ -168,6 +169,7 @@ export const EVENTS = {
   notesChanged: "notes:changed",
   noteChanged: "note:changed",
   noteClose: "note:close",
+  noteStyled: "note:styled",
   repairOutput: "repair:output",
   updateProgress: "update:progress",
   closeRequested: "window:close-requested",
@@ -881,6 +883,15 @@ export function onNotesChanged(handler: () => void): Promise<UnlistenFn> {
   return listen(EVENTS.notesChanged, () => handler());
 }
 
+/** Whether the desktop's New menu offers a sticky note. */
+export function notesMenuGet(): Promise<boolean> {
+  return invoke<boolean>("notes_menu_get");
+}
+
+export function notesMenuSet(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("notes_menu_set", { enabled });
+}
+
 /** Start a new note. */
 export function noteNew(): Promise<void> {
   return invoke<void>("note_new");
@@ -911,6 +922,38 @@ export function noteApps(): Promise<string[]> {
 
 export function onNoteChanged(handler: (note: Note) => void): Promise<UnlistenFn> {
   return getCurrentWebview().listen<Note>(EVENTS.noteChanged, (event) => handler(event.payload));
+}
+
+/** Open the settings of this note in a window beside it. */
+export function noteSettings(): Promise<void> {
+  return invoke<void>("note_settings");
+}
+
+export function noteStyle(style: NoteStyle): Promise<void> {
+  return invoke<void>("note_style", { style });
+}
+
+/** The background picture, WebP in base64. */
+export function noteImage(): Promise<string | null> {
+  return invoke<string | null>("note_image");
+}
+
+export function noteImageSet(image: string | null): Promise<void> {
+  return invoke<void>("note_image_set", { image });
+}
+
+export function noteResize(width: number, height: number): Promise<void> {
+  return invoke<void>("note_resize", { width, height });
+}
+
+/** Installed font families. */
+export function noteFonts(): Promise<string[]> {
+  return invoke<string[]>("note_fonts");
+}
+
+/** The note's other window, the note or its settings, changed the look. */
+export function onNoteStyled(handler: (note: Note) => void): Promise<UnlistenFn> {
+  return getCurrentWebview().listen<Note>(EVENTS.noteStyled, (event) => handler(event.payload));
 }
 
 /** The window was asked to close, by Alt+F4 for example. */

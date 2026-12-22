@@ -25,6 +25,8 @@ pub(crate) mod execution_state;
 pub(crate) mod explorer;
 pub(crate) mod file_id;
 #[cfg(windows)]
+pub(crate) mod fonts;
+#[cfg(windows)]
 pub(crate) mod foreground;
 pub(crate) mod guard;
 pub(crate) mod hosts;

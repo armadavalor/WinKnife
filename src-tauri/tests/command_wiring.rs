@@ -552,6 +552,39 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             command: "note_apps",
             args: json!({}),
         },
+        Probe {
+            command: "note_settings",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_style",
+            args: json!({ "style": { "font": "Tahoma" } }),
+        },
+        Probe {
+            command: "note_image",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_image_set",
+            args: json!({ "image": null }),
+        },
+        Probe {
+            command: "note_resize",
+            args: json!({ "width": 300, "height": 300 }),
+        },
+        Probe {
+            command: "note_fonts",
+            args: json!({}),
+        },
+        Probe {
+            command: "notes_menu_get",
+            args: json!({}),
+        },
+        // Turning it off when it was never on writes nothing.
+        Probe {
+            command: "notes_menu_set",
+            args: json!({ "enabled": false }),
+        },
         // Read-only: the backend answers with no adapters while disarmed.
         Probe {
             command: "dns_state",

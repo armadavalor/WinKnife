@@ -1051,8 +1051,28 @@ export interface NoteContent {
   app: string | null;
 }
 
+/** How a note looks; see `Style` in `modules/notes.rs`. */
+export interface NoteStyle {
+  /** Empty for the default font. */
+  font: string;
+  fontSize: number;
+  /** Percent of the font size. */
+  lineSpacing: number;
+  /** Of the background, in percent. */
+  opacity: number;
+  /** `#rrggbb` instead of the paper's colour. */
+  color: string | null;
+  /** `#rrggbb`, or null for a colour that suits the background. */
+  ink: string | null;
+}
+
 export interface Note extends NoteContent {
   id: string;
+  style: NoteStyle;
+  /** When the background picture was set. */
+  image: number | null;
+  /** Unscaled width and height. */
+  size: [number, number] | null;
   open: boolean;
   trashedAt: number | null;
   updatedAt: number;

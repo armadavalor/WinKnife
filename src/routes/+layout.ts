@@ -6,6 +6,6 @@ export const ssr = false;
 
 /** The shell with its sidebar, stores and sky is only loaded where it shows. */
 export async function load({ url }: { url: URL }) {
-  if (url.pathname === "/note") return { Shell: null };
+  if (/^\/note(\/|$)/.test(url.pathname)) return { Shell: null };
   return { Shell: (await import("$lib/components/Shell.svelte")).default };
 }

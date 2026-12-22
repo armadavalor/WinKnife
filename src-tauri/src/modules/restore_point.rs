@@ -426,7 +426,8 @@ mod tests {
         assert_eq!(
             launch_mode(args(&["--module", "restore-point"])),
             LaunchMode::App(LaunchArgs {
-                module: Some("restore-point".to_owned())
+                module: Some("restore-point".to_owned()),
+                ..LaunchArgs::default()
             })
         );
         // The program path is never mistaken for the flag.

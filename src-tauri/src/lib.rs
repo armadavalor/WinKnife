@@ -14,6 +14,7 @@ pub mod close_behavior;
 pub mod commands;
 pub mod core;
 pub mod modules;
+pub mod new_menu;
 mod tray;
 
 use std::path::Path;
@@ -68,6 +69,9 @@ pub struct LaunchArgs {
     /// flag was given without a value, which is treated like an unknown id.
     /// The last occurrence wins.
     pub module: Option<String>,
+    /// [`new_menu::NEW_NOTE_FLAG`] was given: start a sticky note and leave the
+    /// main window alone.
+    pub new_note: bool,
 }
 
 /// Parse a launch's arguments: the first launch's, or the ones a second launch
@@ -77,7 +81,9 @@ pub fn parse_launch_args(args: impl IntoIterator<Item = String>) -> LaunchArgs {
     let mut parsed = LaunchArgs::default();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
-        if arg == MODULE_FLAG {
+        if arg == new_menu::NEW_NOTE_FLAG {
+            parsed.new_note = true;
+        } else if arg == MODULE_FLAG {
             parsed.module = Some(args.next().unwrap_or_default());
         } else if let Some(value) = arg
             .strip_prefix(MODULE_FLAG)
@@ -166,6 +172,10 @@ pub fn handle_second_instance<R: tauri::Runtime>(app: &tauri::AppHandle<R>, argv
     use tauri::Emitter;
 
     let args = parse_launch_args(argv);
+    if args.new_note {
+        modules::notes::window::create(app);
+        return;
+    }
     // Recorded before the window opens: a window rebuilt from the tray asks
     // for the pending route on mount.
     if args.module.is_some() {
@@ -602,6 +612,14 @@ fn application_commands<R: tauri::Runtime>(
         commands::note_close,
         commands::note_trash,
         commands::note_apps,
+        commands::note_settings,
+        commands::note_style,
+        commands::note_image,
+        commands::note_image_set,
+        commands::note_resize,
+        commands::note_fonts,
+        commands::notes_menu_get,
+        commands::notes_menu_set,
         commands::unlocker_query,
         commands::unlocker_request_close,
         commands::elevation_status,
@@ -722,7 +740,9 @@ pub fn run() {
             // The Run entry starts in the tray with no window at all
             // (`create: false` in tauri.conf.json): nothing flashes at sign-in
             // and no WebView2 is spent until the user opens it.
-            if !background {
+            if launch.new_note {
+                modules::notes::window::create(app.handle());
+            } else if !background {
                 show_main(app.handle());
             }
             #[cfg(windows)]
@@ -1171,6 +1191,7 @@ mod tests {
     #[test]
     fn no_module_flag_means_no_module() {
         assert_eq!(parse_launch_args(argv(&[])), LaunchArgs::default());
+        assert!(parse_launch_args(argv(&["--new-note"])).new_note);
         assert_eq!(parse_launch_args(argv(&["--dry-run"])).module, None);
         // Only the exact flag counts.
         assert_eq!(parse_launch_args(argv(&["--modules=startup"])).module, None);
