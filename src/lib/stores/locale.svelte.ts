@@ -5,11 +5,11 @@
 import { setLocale } from "$lib/i18n";
 import { isLocale, resolveLocale, type Locale } from "$lib/localePref";
 
-const STORAGE_KEY = "winknife.locale";
+export const LOCALE_KEY = "winknife.locale";
 
 function readStored(): unknown {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    return localStorage.getItem(LOCALE_KEY);
   } catch {
     return null;
   }
@@ -35,7 +35,7 @@ class LocaleStore {
     this.current = locale;
     applyToDocument(locale);
     try {
-      localStorage.setItem(STORAGE_KEY, locale);
+      localStorage.setItem(LOCALE_KEY, locale);
     } catch {
       // Storage blocked: the choice lasts for this session only.
     }

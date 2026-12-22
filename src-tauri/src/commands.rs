@@ -55,6 +55,7 @@ use crate::core::types::{ExecOutcome, ExecReport};
 use crate::modules::apps::{AppsList, AppsService, SignerInfo};
 use crate::modules::archiver;
 use crate::modules::cleaner::{self, CleanerContext, CleanerSummary};
+use crate::modules::displays::{Change, DisplaysService, DisplaysView, Refusal};
 use crate::modules::duplicates::{self, folders, images, DuplicateProgress, DuplicateScan};
 use crate::modules::env_vars::{EnvChange, EnvListing, EnvPreview, EnvVarService};
 use crate::modules::hosts::{HostsBackup, HostsDocument, HostsPreview, HostsService, SaveOutcome};
@@ -64,6 +65,7 @@ use crate::modules::monitor_brightness::{
     BrightnessBatch, BrightnessProfile, BrightnessProfiles, MonitorBrightnessRow,
     MonitorBrightnessService,
 };
+use crate::modules::notes::{window as note_window, Content, Note, NotesService};
 use crate::modules::repair::{RepairOutcome, RepairService, RepairTool, RepairToolInfo};
 use crate::modules::restore_point::{CreateOutcome, RestorePointService, RestorePointStatus};
 use crate::modules::scheduled_scan::{
@@ -2166,6 +2168,8 @@ pub async fn update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), ApiErro
         let update = app
             .updater_builder()
             .on_before_exit(move || {
+                // The installer ends the process without `RunEvent::Exit`.
+                note_window::flush(&before_exit);
                 if let Some(taskbar) = before_exit.try_state::<TaskbarStyle>() {
                     taskbar.pause_for_installer();
                     installer_paused.store(true, Ordering::Relaxed);
@@ -3972,14 +3976,252 @@ pub async fn monitor_brightness_profile_undo(
     .await
 }
 
-/// Keep the native brightness menu in the selected interface language.
+/// Keep the tray menu in the selected interface language.
 #[tauri::command]
 pub fn monitor_brightness_tray_locale<R: tauri::Runtime>(
     app: AppHandle<R>,
     locale: String,
 ) -> Result<(), ApiError> {
     guarded("monitor_brightness_tray_locale", || {
-        crate::tray::set_brightness_locale(&app, &locale).map_err(brightness_error)
+        crate::tray::set_locale(&app, &locale).map_err(brightness_error)
+    })
+}
+
+/* -------------------------------------------------------------------------
+ * Displays
+ * ---------------------------------------------------------------------- */
+
+fn displays_error(refusal: &Refusal) -> ApiError {
+    tracing::warn!(%refusal, "display request refused");
+    ApiError::new(refusal.code(), refusal.to_string())
+}
+
+/// Connected screens, the mode in effect and the saved presets. Read-only.
+#[tauri::command]
+pub async fn displays_view(
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<DisplaysView, ApiError> {
+    guarded_async("displays_view", async {
+        let (db, service) = (Arc::clone(&db), Arc::clone(&service));
+        tauri::async_runtime::spawn_blocking(move || service.view(&db))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))
+    })
+    .await
+}
+
+/// Change which screens are on. A layout this PC has not shown before asks
+/// "keep it?" and goes back without a yes; the answer says whether it stayed.
+#[tauri::command]
+pub async fn displays_change<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    change: Change,
+) -> Result<bool, ApiError> {
+    guarded_async("displays_change", async {
+        tauri::async_runtime::spawn_blocking(move || crate::tray::change_displays(&app, &change))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))
+    })
+    .await
+}
+
+/// Save the layout in use as a preset.
+#[tauri::command]
+pub async fn displays_preset_save<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<(), ApiError> {
+    guarded_async("displays_preset_save", async {
+        let (db, service) = (Arc::clone(&db), Arc::clone(&service));
+        tauri::async_runtime::spawn_blocking(move || service.save_preset(&db, &name))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))?;
+        crate::tray::displays_changed(&app);
+        Ok(())
+    })
+    .await
+}
+
+/// Forget a preset. The screens stay as they are.
+#[tauri::command]
+pub fn displays_preset_delete<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    id: String,
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<(), ApiError> {
+    guarded("displays_preset_delete", || {
+        service
+            .delete_preset(&db, &id)
+            .map_err(|refusal| displays_error(&refusal))?;
+        crate::tray::displays_changed(&app);
+        Ok(())
+    })
+}
+
+/// Open Windows' own list of wireless displays.
+#[tauri::command]
+pub fn displays_cast() -> Result<(), ApiError> {
+    guarded("displays_cast", || Ok(crate::tray::open_cast()?))
+}
+
+/* -------------------------------------------------------------------------
+ * Sticky notes. `notes_*` belong to the main window; `note_*` may also be
+ * called by a note's own window, which can only reach itself.
+ * ---------------------------------------------------------------------- */
+
+fn own_note<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<String, ApiError> {
+    window
+        .label()
+        .strip_prefix(note_window::LABEL_PREFIX)
+        .map(str::to_owned)
+        .ok_or_else(|| ApiError::new("notes_no_window", "Only a note's window can do that."))
+}
+
+/// Every note, the trash included, the last edited first.
+#[tauri::command]
+pub fn notes_list(notes: State<'_, Arc<NotesService>>) -> Result<Vec<Note>, ApiError> {
+    guarded("notes_list", || Ok(notes.list()))
+}
+
+/// Put a note on the desktop, or bring it to the front.
+#[tauri::command]
+pub async fn notes_open<R: tauri::Runtime>(app: AppHandle<R>, id: String) -> Result<(), ApiError> {
+    guarded_async("notes_open", async {
+        note_window::show(&app, id, true);
+        Ok(())
+    })
+    .await
+}
+
+/// Move a note to the trash; it can be restored from there.
+#[tauri::command]
+pub async fn notes_trash<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    id: String,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("notes_trash", async {
+        notes.trash(&id, note_window::now());
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Take a note out of the trash.
+#[tauri::command]
+pub fn notes_restore(id: String, notes: State<'_, Arc<NotesService>>) -> Result<(), ApiError> {
+    guarded("notes_restore", || {
+        notes.restore(&id);
+        Ok(())
+    })
+}
+
+/// Delete a note for good. Refused unless it is in the trash.
+#[tauri::command]
+pub fn notes_delete(id: String, notes: State<'_, Arc<NotesService>>) -> Result<(), ApiError> {
+    guarded("notes_delete", || {
+        if notes.delete(&id) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            "notes_not_in_trash",
+            "Only a note in the trash can be deleted for good.",
+        ))
+    })
+}
+
+/// Start a new note.
+#[tauri::command]
+pub async fn note_new<R: tauri::Runtime>(app: AppHandle<R>) -> Result<(), ApiError> {
+    guarded_async("note_new", async {
+        if note_window::create(&app) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            "notes_full",
+            "There are too many notes. Delete some from the trash first.",
+        ))
+    })
+    .await
+}
+
+/// The calling window's note.
+#[tauri::command]
+pub fn note_get<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<Note, ApiError> {
+    guarded("note_get", || {
+        notes
+            .get(&own_note(&window)?)
+            .ok_or_else(|| ApiError::new("notes_unknown", "This note no longer exists."))
+    })
+}
+
+/// Save what the calling window shows.
+#[tauri::command]
+pub async fn note_edit<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    content: Content,
+) -> Result<(), ApiError> {
+    guarded_async("note_edit", async {
+        if note_window::edit(&app, &own_note(&window)?, content) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            "notes_too_long",
+            "This note is gone or too long.",
+        ))
+    })
+    .await
+}
+
+/// Take the calling window off the desktop; the note stays in the list.
+#[tauri::command]
+pub async fn note_close<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("note_close", async {
+        let id = own_note(&window)?;
+        notes.close(&id);
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Move the calling window's note to the trash.
+#[tauri::command]
+pub async fn note_trash<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("note_trash", async {
+        let id = own_note(&window)?;
+        notes.trash(&id, note_window::now());
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Apps a note can be tied to: those with a window, the last used first.
+#[tauri::command]
+pub fn note_apps() -> Result<Vec<String>, ApiError> {
+    guarded("note_apps", || {
+        Ok(crate::core::platform::foreground::open_apps())
     })
 }
 

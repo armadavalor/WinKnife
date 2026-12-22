@@ -33,6 +33,37 @@
 export type IconNode = readonly [tag: string, attrs: Record<string, string>];
 
 export const ICONS = {
+  "sticky-note": [
+    ["path", {d: "M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"}],
+    ["path", {d: "M15 3v4a2 2 0 0 0 2 2h4"}],
+  ],
+  "bell": [
+    ["path", {d: "M10.268 21a2 2 0 0 0 3.464 0"}],
+    ["path", {d: "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}],
+  ],
+  "ellipsis": [
+    ["circle", {cx: "12", cy: "12", r: "1"}],
+    ["circle", {cx: "19", cy: "12", r: "1"}],
+    ["circle", {cx: "5", cy: "12", r: "1"}],
+  ],
+  "list-checks": [
+    ["path", {d: "M13 5h8"}],
+    ["path", {d: "M13 12h8"}],
+    ["path", {d: "M13 19h8"}],
+    ["path", {d: "m3 17 2 2 4-4"}],
+    ["path", {d: "m3 7 2 2 4-4"}],
+  ],
+  "trash": [
+    ["path", {d: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],
+    ["path", {d: "M3 6h18"}],
+    ["path", {d: "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}],
+  ],
+  "cast": [
+    ["path", {d: "M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"}],
+    ["path", {d: "M2 12a9 9 0 0 1 8 8"}],
+    ["path", {d: "M2 16a5 5 0 0 1 4 4"}],
+    ["line", {x1: "2", x2: "2.01", y1: "20", y2: "20"}],
+  ],
   "layout-grid": [
     ["rect", {width: "7", height: "7", x: "3", y: "3", rx: "1"}],
     ["rect", {width: "7", height: "7", x: "14", y: "3", rx: "1"}],

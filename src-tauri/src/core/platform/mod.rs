@@ -18,11 +18,14 @@
 //! and those refuse to act until [`guard::arm_real_os_effects`] has run, which
 //! only `lib.rs::run()` can do (security review H5).
 
+pub(crate) mod displays;
 pub(crate) mod elevation;
 pub(crate) mod env;
 pub(crate) mod execution_state;
 pub(crate) mod explorer;
 pub(crate) mod file_id;
+#[cfg(windows)]
+pub(crate) mod foreground;
 pub(crate) mod guard;
 pub(crate) mod hosts;
 #[cfg(windows)]
@@ -64,6 +67,7 @@ pub use hosts::{
     FLUSH_DNS_COMMAND, WRITE_HOSTS_FLAG,
 };
 pub use lock::{AlwaysUnlocked, LockProbe, LockState, SystemLockProbe};
+pub(crate) use message::confirm_within;
 pub use message::show_fatal_error;
 pub use network::{read_sockets, Protocol, RawSocket, TcpState};
 pub use panels::{FakePanelLauncher, PanelLaunch, PanelLauncher, SystemPanelLauncher};

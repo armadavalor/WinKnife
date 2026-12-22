@@ -1034,6 +1034,54 @@ export interface KeepAwakeStatus {
   display: boolean;
 }
 
+/** Where a note sits among other windows. */
+export type NoteLayer = "normal" | "top" | "desktop";
+
+/** The part of a sticky note its own window edits. Times are Unix milliseconds. */
+export interface NoteContent {
+  text: string;
+  paper: "straw" | "shell" | "sage" | "sky" | "lilac" | "ink";
+  layer: NoteLayer;
+  /** Rolled up to its title. */
+  folded: boolean;
+  remindAt: number | null;
+  /** The reminder went off and nobody has answered it yet. */
+  due: boolean;
+  /** Shown only while this app is in front. */
+  app: string | null;
+}
+
+export interface Note extends NoteContent {
+  id: string;
+  open: boolean;
+  trashedAt: number | null;
+  updatedAt: number;
+}
+
+/** The four choices of the Windows + P menu. */
+export type DisplayTopology = "internal" | "clone" | "extend" | "external";
+
+/** A connected screen; `placement` is null while it is off. */
+export interface DisplayRow {
+  id: string;
+  name: string | null;
+  internal: boolean;
+  placement: { x: number; y: number; width: number; height: number; refresh: [number, number] } | null;
+}
+
+export interface DisplaysView {
+  displays: DisplayRow[];
+  topology: DisplayTopology | null;
+  presets: { id: string; name: string; available: boolean; current: boolean }[];
+  canUndo: boolean;
+}
+
+export type DisplayChange =
+  | { kind: "topology"; topology: DisplayTopology }
+  | { kind: "display"; id: string; on: boolean }
+  | { kind: "preset"; id: string }
+  | { kind: "undo" };
+
 /** A connected display. A null percentage means hardware control is unavailable. */
 export interface MonitorBrightnessRow {
   id: string;

@@ -10,6 +10,7 @@ use windows::Win32::Foundation::{
     GetLastError, SetLastError, ERROR_NOT_FOUND, ERROR_SUCCESS, HANDLE, HWND, LPARAM, LRESULT,
     POINT, RECT, WPARAM,
 };
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, ScreenToClient, HDC, HMONITOR,
     MONITORINFO, MONITOR_DEFAULTTONULL,
@@ -133,7 +134,6 @@ pub(crate) fn virtual_desktop(monitors: &[Rect]) -> Option<(Rect, Vec<Rect>)> {
 
 #[derive(Default)]
 pub(crate) struct PauseSignals {
-    pub foreground: bool,
     pub locked: bool,
     pub screen_off: bool,
     pub battery: bool,
@@ -141,7 +141,7 @@ pub(crate) struct PauseSignals {
 
 impl PauseSignals {
     pub(crate) fn should_pause(&self, pause_on_battery: bool) -> bool {
-        self.foreground || self.locked || self.screen_off || (self.battery && pause_on_battery)
+        self.locked || self.screen_off || (self.battery && pause_on_battery)
     }
 }
 
@@ -166,7 +166,12 @@ pub(crate) trait WallpaperPlatform: Send + Sync {
     fn monitors(&self) -> Result<Vec<Rect>>;
     fn generations(&self) -> (u32, u32);
     fn dpi(&self, window: HWND) -> u32;
+    /// Signals that pause every monitor at once.
     fn pause_signals(&self) -> PauseSignals;
+    /// Whether a window hides the desktop, per monitor in [`Self::monitors`]
+    /// order. One picture across all monitors (`spanning`) cannot rest in part,
+    /// so there the window in front decides for all of them.
+    fn covered(&self, spanning: bool) -> Vec<bool>;
 }
 
 pub(crate) fn place_virtual_desktop(
@@ -355,12 +360,29 @@ impl WallpaperPlatform for SystemWallpaper {
     fn pause_signals(&self) -> PauseSignals {
         let mut status = SYSTEM_POWER_STATUS::default();
         PauseSignals {
-            foreground: unsafe { foreground_covers_monitor() },
             locked: LOCKED.load(Relaxed),
             screen_off: DISPLAY_OFF.load(Relaxed),
             battery: unsafe { GetSystemPowerStatus(&mut status).is_ok() }
                 && status.ACLineStatus == 0,
         }
+    }
+
+    fn covered(&self, spanning: bool) -> Vec<bool> {
+        let Ok(monitors) = self.monitors() else {
+            return Vec::new();
+        };
+        // SAFETY: plain queries; a null or stale window covers nothing.
+        if spanning && unsafe { covered_monitor(GetForegroundWindow()) }.is_some() {
+            return vec![true; monitors.len()];
+        }
+        let mut hidden: Vec<Rect> = Vec::new();
+        // SAFETY: EnumWindows calls back synchronously with the pointer to `hidden`.
+        if let Err(error) =
+            unsafe { EnumWindows(Some(collect_covered), LPARAM((&raw mut hidden) as isize)) }
+        {
+            tracing::debug!(%error, "wallpaper: window list unavailable");
+        }
+        monitors.iter().map(|rect| hidden.contains(rect)).collect()
     }
 }
 
@@ -451,52 +473,81 @@ unsafe extern "system" fn collect_monitor(
     BOOL(1)
 }
 
-unsafe fn foreground_covers_monitor() -> bool {
+unsafe extern "system" fn collect_covered(window: HWND, data: LPARAM) -> BOOL {
+    if let Some(rect) = unsafe { covered_monitor(window) } {
+        unsafe { &mut *(data.0 as *mut Vec<Rect>) }.push(rect);
+    }
+    BOOL(1)
+}
+
+/// Suspended Store apps and windows on another virtual desktop stay "visible"
+/// but are cloaked by the compositor.
+pub(super) unsafe fn cloaked(window: HWND) -> bool {
+    let mut cloaked = 0_u32;
+    // SAFETY: the attribute is one u32 and the buffer is that size.
+    let known = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    known.is_ok() && cloaked != 0
+}
+
+/// The monitor this top-level window hides completely, if any: maximized over
+/// the work area, or full screen. Overlays that only look full screen (click
+/// through, layered, never focused) do not count unless they are in front.
+unsafe fn covered_monitor(window: HWND) -> Option<Rect> {
     unsafe {
-        let window = GetForegroundWindow();
-        if window.0.is_null() || window == GetShellWindow() || IsIconic(window).as_bool() {
-            return false;
+        if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+            return None;
         }
-        let mut class = [0u16; 32];
-        let length = GetClassNameW(window, &mut class);
-        if length > 0
-            && matches!(
-                String::from_utf16_lossy(&class[..length as usize]).as_str(),
-                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-            )
-        {
-            return false;
+        let foreground = window == GetForegroundWindow();
+        let style = WINDOW_EX_STYLE(GetWindowLongPtrW(window, GWL_EXSTYLE) as u32);
+        let has = |flags: WINDOW_EX_STYLE| (style & flags).0 != 0;
+        if !foreground && has(WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW) {
+            return None;
         }
-        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
         let mut info = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
         let mut rect = RECT::default();
-        if !GetMonitorInfoW(monitor, &mut info).as_bool()
+        if !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONULL), &mut info).as_bool()
             || GetWindowRect(window, &mut rect).is_err()
         {
-            return false;
+            return None;
         }
-        let screen = info.rcMonitor;
-        let covers = rect.left <= screen.left
-            && rect.top <= screen.top
-            && rect.right >= screen.right
-            && rect.bottom >= screen.bottom;
-        let work = info.rcWork;
-        let maximized = IsZoomed(window).as_bool()
-            && rect.left <= work.left
-            && rect.top <= work.top
-            && rect.right >= work.right
-            && rect.bottom >= work.bottom;
-        let shell_fullscreen = SHQueryUserNotificationState().is_ok_and(|state| {
-            matches!(state, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
-        });
-        covers
-            || maximized
-            || (shell_fullscreen
-                && rect.right - rect.left >= screen.right - screen.left
-                && rect.bottom - rect.top >= screen.bottom - screen.top)
+        let (screen, work) = (info.rcMonitor, info.rcWork);
+        let contains = |inner: RECT| {
+            rect.left <= inner.left
+                && rect.top <= inner.top
+                && rect.right >= inner.right
+                && rect.bottom >= inner.bottom
+        };
+        let covers = contains(screen) && (foreground || !has(WS_EX_LAYERED | WS_EX_NOACTIVATE));
+        let maximized = IsZoomed(window).as_bool() && contains(work);
+        let shell_fullscreen = foreground
+            && rect.right - rect.left >= screen.right - screen.left
+            && rect.bottom - rect.top >= screen.bottom - screen.top
+            && SHQueryUserNotificationState().is_ok_and(|state| {
+                matches!(state, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
+            });
+        if !(covers || maximized || shell_fullscreen) {
+            return None;
+        }
+        if cloaked(window) {
+            return None;
+        }
+        let mut class = [0u16; 32];
+        let length = GetClassNameW(window, &mut class).max(0) as usize;
+        let shell = matches!(
+            String::from_utf16_lossy(&class[..length]).as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        );
+        (!shell && window != GetShellWindow()).then(|| screen.into())
     }
 }
 
@@ -593,6 +644,10 @@ mod tests {
             fn pause_signals(&self) -> PauseSignals {
                 PauseSignals::default()
             }
+
+            fn covered(&self, _spanning: bool) -> Vec<bool> {
+                vec![false]
+            }
         }
 
         let platform = Mock {
@@ -622,15 +677,14 @@ mod tests {
 
     #[test]
     fn any_active_pause_signal_pauses_and_battery_is_optional() {
-        for bits in 0u8..16 {
+        for bits in 0u8..8 {
             let signals = PauseSignals {
-                foreground: bits & 1 != 0,
-                locked: bits & 2 != 0,
-                screen_off: bits & 4 != 0,
-                battery: bits & 8 != 0,
+                locked: bits & 1 != 0,
+                screen_off: bits & 2 != 0,
+                battery: bits & 4 != 0,
             };
             assert_eq!(signals.should_pause(true), bits != 0);
-            assert_eq!(signals.should_pause(false), bits & 7 != 0);
+            assert_eq!(signals.should_pause(false), bits & 3 != 0);
         }
     }
 }

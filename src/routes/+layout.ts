@@ -3,3 +3,9 @@
 // See: https://svelte.dev/docs/kit/single-page-apps
 // See: https://v2.tauri.app/start/frontend/sveltekit/ for more info
 export const ssr = false;
+
+/** The shell with its sidebar, stores and sky is only loaded where it shows. */
+export async function load({ url }: { url: URL }) {
+  if (url.pathname === "/note") return { Shell: null };
+  return { Shell: (await import("$lib/components/Shell.svelte")).default };
+}

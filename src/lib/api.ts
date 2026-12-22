@@ -74,6 +74,10 @@ import type {
   MonitorBrightnessRow,
   MonitorCapabilities,
   BrightnessBatch,
+  DisplayChange,
+  DisplaysView,
+  Note,
+  NoteContent,
   BrightnessProfile,
   BrightnessProfiles,
   ShutdownTick,
@@ -160,6 +164,10 @@ export const EVENTS = {
   launchNavigate: "launch:navigate",
   keepAwakeChanged: "keep-awake:changed",
   monitorBrightnessChanged: "monitor-brightness:changed",
+  displaysChanged: "displays:changed",
+  notesChanged: "notes:changed",
+  noteChanged: "note:changed",
+  noteClose: "note:close",
   repairOutput: "repair:output",
   updateProgress: "update:progress",
   closeRequested: "window:close-requested",
@@ -844,6 +852,98 @@ export function undoBrightnessProfile(): Promise<BrightnessBatch> {
 
 export function setBrightnessTrayLocale(locale: string): Promise<void> {
   return invoke<void>("monitor_brightness_tray_locale", { locale });
+}
+
+/** Every sticky note, the trash included, the last edited first. */
+export function listNotes(): Promise<Note[]> {
+  return invoke<Note[]>("notes_list");
+}
+
+/** Put a note on the desktop, or bring it to the front. */
+export function openNote(id: string): Promise<void> {
+  return invoke<void>("notes_open", { id });
+}
+
+export function trashNote(id: string): Promise<void> {
+  return invoke<void>("notes_trash", { id });
+}
+
+export function restoreNote(id: string): Promise<void> {
+  return invoke<void>("notes_restore", { id });
+}
+
+/** Delete for good; the backend refuses a note that is not in the trash. */
+export function deleteNote(id: string): Promise<void> {
+  return invoke<void>("notes_delete", { id });
+}
+
+export function onNotesChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(EVENTS.notesChanged, () => handler());
+}
+
+/** Start a new note. */
+export function noteNew(): Promise<void> {
+  return invoke<void>("note_new");
+}
+
+/* The rest is for a note's own window and always means that note. */
+
+export function noteGet(): Promise<Note> {
+  return invoke<Note>("note_get");
+}
+
+export function noteEdit(content: NoteContent): Promise<void> {
+  return invoke<void>("note_edit", { content });
+}
+
+export function noteClose(): Promise<void> {
+  return invoke<void>("note_close");
+}
+
+export function noteTrash(): Promise<void> {
+  return invoke<void>("note_trash");
+}
+
+/** Apps a note can be tied to, the last used first. */
+export function noteApps(): Promise<string[]> {
+  return invoke<string[]>("note_apps");
+}
+
+export function onNoteChanged(handler: (note: Note) => void): Promise<UnlistenFn> {
+  return getCurrentWebview().listen<Note>(EVENTS.noteChanged, (event) => handler(event.payload));
+}
+
+/** The window was asked to close, by Alt+F4 for example. */
+export function onNoteClose(handler: () => void): Promise<UnlistenFn> {
+  return getCurrentWebview().listen(EVENTS.noteClose, () => handler());
+}
+
+/** Connected screens, the mode in effect and the saved presets. */
+export function displaysView(): Promise<DisplaysView> {
+  return invoke<DisplaysView>("displays_view");
+}
+
+/** Change which screens are on. Resolves false when the change was taken back. */
+export function changeDisplays(change: DisplayChange): Promise<boolean> {
+  return invoke<boolean>("displays_change", { change });
+}
+
+export function saveDisplayPreset(name: string): Promise<void> {
+  return invoke<void>("displays_preset_save", { name });
+}
+
+export function deleteDisplayPreset(id: string): Promise<void> {
+  return invoke<void>("displays_preset_delete", { id });
+}
+
+/** Open Windows' own list of wireless displays. */
+export function openWirelessDisplays(): Promise<void> {
+  return invoke<void>("displays_cast");
+}
+
+/** Subscribe to screens connected, removed or rearranged, and preset changes. */
+export function onDisplaysChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(EVENTS.displaysChanged, () => handler());
 }
 
 /** Subscribe to Windows display topology changes. */

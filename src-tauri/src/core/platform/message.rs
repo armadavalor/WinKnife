@@ -44,6 +44,59 @@ fn show(_title: &str, _text: &str) -> bool {
     false
 }
 
+/// Ask a yes/no question that answers itself with No after `seconds`, for a
+/// change the user may not be able to see (a screen that stayed dark). Blocks
+/// the calling thread, which must not be the UI thread. An unarmed build shows
+/// nothing and answers No.
+pub(crate) fn confirm_within(title: &str, text: &str, seconds: u32) -> bool {
+    super::real_os_effects_armed() && ask(title, text, seconds)
+}
+
+#[cfg(windows)]
+fn ask(title: &str, text: &str, seconds: u32) -> bool {
+    use windows::core::{BOOL, HSTRING};
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EndDialog, EnumThreadWindows, KillTimer, MessageBoxW, SetTimer, IDNO, IDYES, MB_DEFBUTTON2,
+        MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+    };
+
+    unsafe extern "system" fn close(window: HWND, _: LPARAM) -> BOOL {
+        // Fails harmlessly on this thread's non-dialog helper windows.
+        let _ = unsafe { EndDialog(window, IDNO.0 as isize) };
+        BOOL(1)
+    }
+    unsafe extern "system" fn expire(_: HWND, _: u32, timer: usize, _: u32) {
+        unsafe {
+            let _ = KillTimer(None, timer);
+            let _ = EnumThreadWindows(GetCurrentThreadId(), Some(close), LPARAM(0));
+        }
+    }
+
+    // SAFETY: the timer belongs to this thread and fires inside the message
+    // box's own loop; the strings outlive the call.
+    unsafe {
+        let timer = SetTimer(None, 0, seconds.saturating_mul(1000), Some(expire));
+        if timer == 0 {
+            return false;
+        }
+        let answer = MessageBoxW(
+            None,
+            &HSTRING::from(text),
+            &HSTRING::from(title),
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND,
+        );
+        let _ = KillTimer(None, timer);
+        answer == IDYES
+    }
+}
+
+#[cfg(not(windows))]
+fn ask(_title: &str, _text: &str, _seconds: u32) -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
