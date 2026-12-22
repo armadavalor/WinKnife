@@ -10,12 +10,12 @@
   import { onMount, tick } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
 
-  import { noteApps, noteClose, noteEdit, noteGet, noteNew, noteTrash, onNoteChanged, onNoteClose } from "$lib/api";
+  import { noteApps, noteClose, noteEdit, noteGet, noteImage, noteNew, noteSettings, noteStyle, noteTrash, onNoteChanged, onNoteClose, onNoteStyled } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
   import { t } from "$lib/i18n";
-  import { boxAt, enter, PAPERS, progress, readLines, toggleLine, typedBox, type Paper, type TextEdit } from "$lib/notes";
+  import { boxAt, colorsOf, DEFAULT_STYLE, enter, PAPERS, progress, readLines, toggleLine, typedBox, type Paper, type TextEdit } from "$lib/notes";
   import { LOCALE_KEY, locale } from "$lib/stores/locale.svelte";
-  import type { NoteContent, NoteLayer } from "$lib/types";
+  import type { NoteContent, NoteLayer, NoteStyle } from "$lib/types";
 
   const LAYERS: readonly NoteLayer[] = ["normal", "top", "desktop"];
   /** Mirrored in `modules/notes.rs`. */
@@ -23,13 +23,17 @@
   const SAVE_DELAY = 400;
 
   let note = $state<NoteContent | null>(null);
+  let style = $state<NoteStyle>(DEFAULT_STYLE);
+  /** Object URL of the background picture. */
+  let picture = $state<string | null>(null);
+  let pictureTime: number | null = null;
   let menu = $state(false);
   let apps = $state<string[]>([]);
   let failed = $state(false);
   let past = $state(false);
   let editor = $state<HTMLTextAreaElement>();
 
-  const colors = $derived(PAPERS[note?.paper ?? "straw"]);
+  const colors = $derived(colorsOf({ paper: note?.paper ?? "straw", style }));
   const lines = $derived(readLines(note?.text ?? "", locale.current));
   const tasks = $derived(progress(lines));
   const title = $derived(
@@ -71,6 +75,27 @@
     if (!note) return;
     Object.assign(note, change);
     void save();
+  }
+
+  /** A paper is a background with its text colour, so it replaces both. */
+  function setPaper(paper: Paper) {
+    set({ paper });
+    if (!style.color && !style.ink) return;
+    style = { ...style, color: null, ink: null };
+    void noteStyle($state.snapshot(style)).catch(() => (failed = true));
+  }
+
+  /** Take over a look; the picture is only read again when it changed. */
+  async function wear(look: NoteStyle, time: number | null) {
+    style = look;
+    if (time === pictureTime) return;
+    pictureTime = time;
+    const data = time && (await noteImage().catch(() => null));
+    if (time !== pictureTime) return;
+    if (picture) URL.revokeObjectURL(picture);
+    picture = data
+      ? URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], { type: "image/webp" }))
+      : null;
   }
 
   /** Through `insertText`, so Ctrl+Z takes it back like typing. */
@@ -182,8 +207,9 @@
 
   onMount(() => {
     void noteGet()
-      .then(async ({ text, paper, layer, folded, remindAt, due, app }) => {
+      .then(async ({ text, paper, layer, folded, remindAt, due, app, style: look, image }) => {
         note = { text, paper, layer, folded, remindAt, due, app };
+        void wear(look, image);
         unfoldDue();
         await tick();
         if (document.hasFocus()) editor?.focus();
@@ -196,6 +222,7 @@
       menu = false;
       unfoldDue();
     });
+    const styling = onNoteStyled((changed) => void wear(changed.style, changed.image));
     const closing = onNoteClose(() => void leave(noteClose));
     const flush = () => void save();
     // The language is chosen in the main window; labels and numbers follow it.
@@ -208,6 +235,7 @@
       window.removeEventListener("blur", flush);
       window.removeEventListener("storage", relabel);
       void listening.then((stop) => stop());
+      void styling.then((stop) => stop());
       void closing.then((stop) => stop());
     };
   });
@@ -222,12 +250,19 @@
 <svelte:head><title>{title}</title></svelte:head>
 
 <div
-  class="note group flex h-screen flex-col overflow-hidden bg-[var(--paper)] text-[var(--ink)]"
+  class="note group relative isolate flex h-screen flex-col overflow-hidden text-[var(--ink)]"
   class:due={note?.due}
   style:--paper={colors.paper}
   style:--ink={colors.ink}
-  style:color-scheme={note?.paper === "ink" ? "dark" : "light"}
+  style:color-scheme={colors.dark ? "dark" : "light"}
 >
+  <!-- Its own layer, so the text stays solid while the background is not. -->
+  <div
+    class="absolute inset-0 -z-10 bg-[var(--paper)] bg-cover bg-center"
+    style:opacity={style.opacity / 100}
+    style:background-image={picture && `url("${picture}")`}
+    aria-hidden="true"
+  ></div>
   <header class="flex h-9 shrink-0 select-none items-center gap-0.5 px-1">
     <button type="button" class={button} aria-label={t("notes.new")} title="{t('notes.new')} (Ctrl+N)" onclick={() => void noteNew().catch(() => (failed = true))}>
       <Icon name="plus" class="size-4" />
@@ -274,20 +309,23 @@
     {/if}
 
     {#if menu}
-      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-2 text-xs">
+      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-[var(--paper)] px-3 py-2 text-xs">
         <div class="flex gap-1.5" role="group" aria-label={t("notes.paper")}>
           {#each Object.entries(PAPERS) as [paper, look] (paper)}
             <button
               type="button"
               class="size-6 rounded-full border-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ink)]"
               style:background={look.paper}
-              style:border-color={note.paper === paper ? "var(--ink)" : "color-mix(in srgb, var(--ink) 25%, transparent)"}
+              style:border-color={note.paper === paper && !style.color ? "var(--ink)" : "color-mix(in srgb, var(--ink) 25%, transparent)"}
               aria-label={t(`notes.paper.${paper as Paper}`)}
-              aria-pressed={note.paper === paper}
-              onclick={() => set({ paper: paper as Paper })}
+              aria-pressed={note.paper === paper && !style.color}
+              onclick={() => setPaper(paper as Paper)}
             ></button>
           {/each}
         </div>
+        <button type="button" class="{chip} self-start" onclick={() => { menu = false; void noteSettings().catch(() => (failed = true)); }}>
+          {t("notes.look")}…
+        </button>
 
         <div class="flex flex-col gap-1.5" role="group" aria-label={t("notes.reminder")}>
           <span class="font-semibold">{t("notes.reminder")}</span>
@@ -345,7 +383,12 @@
       </div>
     {:else}
       <!-- The copy sets the height; the textarea fills it and never scrolls itself. -->
-      <div class="min-h-0 flex-1 overflow-y-auto">
+      <div
+        class="min-h-0 flex-1 overflow-y-auto"
+        style:--font={style.font && `"${style.font}"`}
+        style:--size="{style.fontSize / 16}rem"
+        style:--line={style.lineSpacing / 100}
+      >
         <div class="relative min-h-full">
           <div class="page pointer-events-none" aria-hidden="true">{#each lines as line, index (index)}{line.text.slice(0, line.box)}<span class:done={line.done}>{line.text.slice(line.box)}</span>{#if line.result}<span class="result">{line.result}</span>{/if}{index < lines.length - 1 ? "\n" : "\u200b"}{/each}</div>
           <textarea
@@ -379,9 +422,13 @@
 </div>
 
 <style>
+  /* The window is transparent; the note paints its own background. */
+  :global(html body) {
+    background: transparent;
+  }
   .page {
     padding: 0.5rem 0.875rem;
-    font: 400 0.9375rem/1.45 "Segoe UI Variable Text", "Segoe UI", "Segoe UI Symbol", sans-serif;
+    font: 400 var(--size) / var(--line) var(--font, "Segoe UI Variable Text"), "Segoe UI", "Segoe UI Symbol", sans-serif;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     tab-size: 2;

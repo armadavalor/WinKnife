@@ -25,6 +25,8 @@ pub(crate) mod execution_state;
 pub(crate) mod explorer;
 pub(crate) mod file_id;
 #[cfg(windows)]
+pub(crate) mod fonts;
+#[cfg(windows)]
 pub(crate) mod foreground;
 pub(crate) mod guard;
 pub(crate) mod hosts;
@@ -52,6 +54,7 @@ pub(crate) mod wallpaper;
 
 use std::sync::Arc;
 
+pub(crate) use elevation::elevated_copy_runs;
 pub use elevation::{
     is_elevated, previous_instance, relaunch_elevated, relaunch_parameters, wait_for_exit,
     RelaunchOutcome, AFTER_ELEVATION_FLAG,

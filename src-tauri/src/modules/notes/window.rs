@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use tauri::window::Color;
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Runtime, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent, webview::NewWindowResponse,
@@ -11,10 +10,13 @@ use tauri::{
 
 use crate::core::platform::foreground;
 
-use super::{Content, Layer, Note, NotesService, Paper};
+use super::{Content, Layer, Note, NotesService, Style};
 
 /// Marks the windows that may call the `note_*` commands and nothing else.
 pub(crate) const LABEL_PREFIX: &str = "note-";
+/// After the label of a note: the window with that note's settings.
+const SETTINGS_SUFFIX: &str = ":style";
+const SETTINGS_SIZE: (f64, f64) = (400.0, 640.0);
 const DEFAULT_SIZE: (u32, u32) = (280, 260);
 const MIN_WIDTH: f64 = 200.0;
 /// Height of a folded note: its header (`h-9` in the note page).
@@ -23,6 +25,8 @@ const HEADER: f64 = 36.0;
 const LIST_CHANGED: &str = "notes:changed";
 /// Tells a note's window that Rust changed the note.
 const NOTE_CHANGED: &str = "note:changed";
+/// Tells a note and its settings window that the other one changed the look.
+const NOTE_STYLED: &str = "note:styled";
 /// Asks a note's window to save and close itself.
 const NOTE_CLOSE: &str = "note:close";
 
@@ -41,6 +45,16 @@ fn open_notes<R: Runtime>(app: &AppHandle<R>) -> Vec<Note> {
 
 fn window<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<WebviewWindow<R>> {
     app.get_webview_window(&format!("{LABEL_PREFIX}{id}"))
+}
+
+fn settings_window<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<WebviewWindow<R>> {
+    app.get_webview_window(&format!("{LABEL_PREFIX}{id}{SETTINGS_SUFFIX}"))
+}
+
+/// The note a window belongs to, by its label.
+pub(crate) fn note_id(label: &str) -> Option<&str> {
+    let id = label.strip_prefix(LABEL_PREFIX)?;
+    Some(id.strip_suffix(SETTINGS_SUFFIX).unwrap_or(id))
 }
 
 fn on_main<R: Runtime>(app: &AppHandle<R>, work: impl FnOnce(&AppHandle<R>) + Send + 'static) {
@@ -117,7 +131,8 @@ pub(crate) fn restore<R: Runtime>(app: &AppHandle<R>) {
 pub(crate) fn hide<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let id = id.to_owned();
     on_main(app, move |app| {
-        if let Some(window) = window(app, &id) {
+        let windows = [settings_window(app, &id), window(app, &id)];
+        for window in windows.into_iter().flatten() {
             if let Err(error) = window.destroy() {
                 tracing::warn!(%error, "notes: the window could not be closed");
             }
@@ -148,20 +163,6 @@ fn size(note: &Note) -> LogicalSize<f64> {
     LogicalSize::new(f64::from(width), height)
 }
 
-/// Shown until the page paints, so a note does not flash white. The same
-/// colours as `src/lib/notes.ts`.
-fn paper(paper: Paper) -> Color {
-    let (r, g, b) = match paper {
-        Paper::Straw => (0xF3, 0xE4, 0xA6),
-        Paper::Shell => (0xF2, 0xC9, 0xBC),
-        Paper::Sage => (0xC9, 0xD8, 0xB6),
-        Paper::Sky => (0xBB, 0xD8, 0xE2),
-        Paper::Lilac => (0xD5, 0xCB, 0xE3),
-        Paper::Ink => (0x2C, 0x31, 0x3A),
-    };
-    Color(r, g, b, 0xFF)
-}
-
 fn build<R: Runtime>(
     app: &AppHandle<R>,
     note: &Note,
@@ -179,19 +180,20 @@ fn build<R: Runtime>(
     .min_inner_size(MIN_WIDTH, HEADER)
     .visible(false)
     .decorations(false)
-    .shadow(true)
+    .shadow(!note.style.is_sheer())
     .resizable(!content.folded)
     .maximizable(false)
     .minimizable(false)
     .skip_taskbar(true)
     .focused(focus)
     .always_on_top(on_top(content))
-    .background_color(paper(content.paper))
+    // The page paints the background, as solid as its settings say.
+    .transparent(true)
     // Text dragged from another app drops into the page.
     .disable_drag_drop_handler()
     .additional_browser_args(crate::BROWSER_ARGS)
     // A dropped link or file must not replace the note.
-    .on_navigation(|url| url.path() == "/note" && matches!(url.host_str(), Some("tauri.localhost" | "localhost")))
+    .on_navigation(|url| is_page(url, "/note"))
     .on_new_window(|_, _| NewWindowResponse::Deny)
     .build()?;
     let position = place(app, note);
@@ -216,12 +218,12 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str, event: &WindowEvent) {
         // Alt+F4. The page may hold text it has not sent yet, so it closes
         // itself; asked twice, the window goes without it.
         WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
             if notes.first_close_request(id) {
-                api.prevent_close();
                 let _ = app.emit_to(format!("{LABEL_PREFIX}{id}"), NOTE_CLOSE, ());
             } else {
                 notes.close(id);
-                list_changed(app);
+                hide(app, id);
             }
         }
         // Only the user's own moves count, made with the note in front. Windows
@@ -239,17 +241,20 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str, event: &WindowEvent) {
                 notes.set_size(id, size.width, size.height);
             }
         }
-        // Editing lifts a desktop note above other windows; put it back.
-        WindowEvent::Focused(false)
-            if notes
-                .get(id)
-                .is_some_and(|note| on_desktop(&note.content)) =>
-        {
-            if let Some(handle) = window(app, id).and_then(|window| window.hwnd().ok()) {
-                foreground::send_to_back(handle);
-            }
-        }
+        // Editing lifts a desktop note above other windows; put it back. Its
+        // settings need it in view.
+        WindowEvent::Focused(false) if settings_window(app, id).is_none() => settle(app, id),
         _ => {}
+    }
+}
+
+/// Lay a desktop note back behind the other windows.
+fn settle<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let note = service(app).and_then(|notes| notes.get(id));
+    if note.is_some_and(|note| on_desktop(&note.content)) {
+        if let Some(handle) = window(app, id).and_then(|window| window.hwnd().ok()) {
+            foreground::send_to_back(handle);
+        }
     }
 }
 
@@ -346,7 +351,7 @@ pub(crate) fn edit<R: Runtime>(app: &AppHandle<R>, id: &str, content: Content) -
     let stacking = |content: &Content| (on_top(content), on_desktop(content));
     let restacked = stacking(&old) != stacking(&content);
     let refolded = old.folded != content.folded;
-    if restacked || refolded || old.paper != content.paper {
+    if restacked || refolded {
         let id = id.to_owned();
         on_main(app, move |app| {
             let Some(note) = service(app).and_then(|notes| notes.get(&id)) else {
@@ -355,13 +360,15 @@ pub(crate) fn edit<R: Runtime>(app: &AppHandle<R>, id: &str, content: Content) -
             let Some(window) = window(app, &id) else {
                 return;
             };
-            let _ = window.set_background_color(Some(paper(note.content.paper)));
             if refolded {
                 let _ = window.set_resizable(!note.content.folded);
                 let _ = window.set_size(size(&note));
             }
             if restacked {
-                let _ = window.set_always_on_top(on_top(&note.content));
+                // The settings second, so that they stay above the note.
+                for window in [Some(&window), settings_window(app, &id).as_ref()] {
+                    let _ = window.map(|window| window.set_always_on_top(on_top(&note.content)));
+                }
                 if let (true, Ok(handle)) = (on_desktop(&note.content), window.hwnd()) {
                     foreground::send_to_back(handle);
                 }
@@ -369,6 +376,154 @@ pub(crate) fn edit<R: Runtime>(app: &AppHandle<R>, id: &str, content: Content) -
         });
     }
     true
+}
+
+fn is_page(url: &tauri::Url, path: &str) -> bool {
+    url.path() == path && matches!(url.host_str(), Some("tauri.localhost" | "localhost"))
+}
+
+/// Open the settings of a note beside it, or bring them to the front.
+pub(crate) fn show_settings<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let id = id.to_owned();
+    on_main(app, move |app| {
+        if let Some(settings) = settings_window(app, &id) {
+            let _ = settings.set_focus();
+        } else if let Err(error) = build_settings(app, &id) {
+            tracing::warn!(%error, "notes: the settings could not be opened");
+        }
+    });
+}
+
+fn build_settings<R: Runtime>(app: &AppHandle<R>, id: &str) -> tauri::Result<()> {
+    let (Some(note), Some(window)) = (service(app).and_then(|s| s.get(id)), window(app, id)) else {
+        return Ok(());
+    };
+    let title = if crate::tray::turkish(app) {
+        "Not ayarları"
+    } else {
+        "Note settings"
+    };
+    let settings = WebviewWindowBuilder::new(
+        app,
+        format!("{LABEL_PREFIX}{id}{SETTINGS_SUFFIX}"),
+        WebviewUrl::App("note/settings".into()),
+    )
+    .title(title)
+    .inner_size(SETTINGS_SIZE.0, SETTINGS_SIZE.1)
+    .visible(false)
+    .maximizable(false)
+    .minimizable(false)
+    .skip_taskbar(true)
+    // Otherwise a note that stays on top could cover its own settings.
+    .always_on_top(on_top(&note.content))
+    .additional_browser_args(crate::BROWSER_ARGS)
+    .on_navigation(|url| is_page(url, "/note/settings"))
+    .on_new_window(|_, _| NewWindowResponse::Deny)
+    .build()?;
+    if let Some(monitor) = window.current_monitor()? {
+        let (at, note, own) = (
+            window.outer_position()?,
+            window.outer_size()?,
+            settings.outer_size()?,
+        );
+        let note = (at.x, at.y, note.width.cast_signed());
+        let own = (own.width.cast_signed(), own.height.cast_signed());
+        let place: PhysicalPosition<i32> = beside(note, own, area(&monitor)).into();
+        settings.set_position(place)?;
+    }
+    let handle = app.clone();
+    let id = id.to_owned();
+    settings.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            settle(&handle, &id);
+        }
+    });
+    settings.show()?;
+    settings.set_focus()
+}
+
+/// To the right of a note (left, top, width) when there is room, else to its
+/// left, and always inside the screen.
+fn beside(note: (i32, i32, i32), own: (i32, i32), screen: Area) -> (i32, i32) {
+    const GAP: i32 = 12;
+    let (left, top, width, height) = screen;
+    let right = note.0 + note.2 + GAP;
+    let x = if right + own.0 <= left + width {
+        right
+    } else {
+        (note.0 - GAP - own.0).max(left)
+    };
+    (x, note.1.min(top + height - own.1).max(top))
+}
+
+/// Change the look of a note. `false` when it is out of range.
+pub(crate) fn style<R: Runtime>(app: &AppHandle<R>, id: &str, style: Style, sender: &str) -> bool {
+    let Some(notes) = service(app) else {
+        return false;
+    };
+    let was_sheer = notes.get(id).is_some_and(|note| note.style.is_sheer());
+    let sheer = style.is_sheer();
+    if !notes.set_style(id, style) {
+        return false;
+    }
+    styled(app, id, sender);
+    if sheer != was_sheer {
+        let id = id.to_owned();
+        on_main(app, move |app| {
+            if let Err(error) = follow_opacity(app, &id) {
+                tracing::warn!(%error, "notes: the shadow could not be changed");
+            }
+        });
+    }
+    true
+}
+
+/// Windows paints a shadowed window's frame white behind the page, so a
+/// see-through note has no shadow. The shadow is a border around the page: keep
+/// the page where it was.
+fn follow_opacity<R: Runtime>(app: &AppHandle<R>, id: &str) -> tauri::Result<()> {
+    let Some(notes) = service(app) else {
+        return Ok(());
+    };
+    let (Some(note), Some(window)) = (notes.get(id), window(app, id)) else {
+        return Ok(());
+    };
+    let page = window.inner_position()?;
+    let before = window.outer_position()?;
+    window.set_shadow(!note.style.is_sheer())?;
+    window.set_size(size(&note))?;
+    let (inner, outer) = (window.inner_position()?, window.outer_position()?);
+    let place = (page.x - inner.x + outer.x, page.y - inner.y + outer.y);
+    // Not when a missing screen keeps the note away from its own place.
+    if note.position == Some((before.x, before.y)) {
+        notes.set_position(id, place);
+    }
+    window.set_position(PhysicalPosition::new(place.0, place.1))
+}
+
+/// Pass a new look on to the other window of the same note.
+pub(crate) fn styled<R: Runtime>(app: &AppHandle<R>, id: &str, sender: &str) {
+    let Some(note) = service(app).and_then(|notes| notes.get(id)) else {
+        return;
+    };
+    let windows = [window(app, id), settings_window(app, id)];
+    for window in windows.into_iter().flatten() {
+        if window.label() != sender {
+            let _ = app.emit_to(window.label(), NOTE_STYLED, &note);
+        }
+    }
+    list_changed(app);
+}
+
+pub(crate) fn resize<R: Runtime>(app: &AppHandle<R>, id: &str, width: u32, height: u32) {
+    let Some(note) = service(app).and_then(|notes| notes.resize(id, width, height)) else {
+        return;
+    };
+    on_main(app, move |app| {
+        if let Some(window) = window(app, &note.id) {
+            let _ = window.set_size(size(&note));
+        }
+    });
 }
 
 /// Once a second: reminders, notes that follow an app, and saving.
@@ -388,9 +543,14 @@ pub(crate) fn tick<R: Runtime>(app: &AppHandle<R>) {
         if let Some(front) = foreground::front_app() {
             on_main(app, move |app| {
                 for note in tied {
-                    let handle = window(app, &note.id).and_then(|window| window.hwnd().ok());
-                    if let (Some(handle), Some(visible)) = (handle, note.visible_with(&front)) {
-                        foreground::set_visible(handle, visible);
+                    let Some(visible) = note.visible_with(&front) else {
+                        continue;
+                    };
+                    let windows = [window(app, &note.id), settings_window(app, &note.id)];
+                    for window in windows.into_iter().flatten() {
+                        if let Ok(handle) = window.hwnd() {
+                            foreground::set_visible(handle, visible);
+                        }
                     }
                 }
             });
@@ -428,7 +588,22 @@ fn remind<R: Runtime>(app: &AppHandle<R>, note: &Note) {
 
 #[cfg(test)]
 mod tests {
-    use super::reachable;
+    use super::{beside, note_id, reachable};
+
+    #[test]
+    fn both_windows_of_a_note_lead_to_it() {
+        assert_eq!(note_id("note-1f"), Some("1f"));
+        assert_eq!(note_id("note-1f:style"), Some("1f"));
+        assert_eq!(note_id("main"), None);
+    }
+
+    #[test]
+    fn settings_open_beside_the_note_and_on_its_screen() {
+        let screen = (0, 0, 1920, 1040);
+        assert_eq!(beside((100, 50, 280), (400, 700), screen), (392, 50));
+        assert_eq!(beside((1600, 900, 280), (400, 700), screen), (1188, 340));
+        assert_eq!(beside((200, 0, 1700), (400, 1200), screen), (0, 0));
+    }
 
     #[test]
     fn a_note_stays_where_its_header_can_be_grabbed() {

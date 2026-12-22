@@ -5,7 +5,7 @@
  * Kept free of Svelte and `$lib` imports so `node --test` can run it directly.
  */
 
-/** Paper and ink per colour; the papers match `paper()` in `notes/window.rs`. */
+/** Paper and ink per colour. */
 export const PAPERS = {
   straw: { paper: "#f3e4a6", ink: "#33290c" },
   shell: { paper: "#f2c9bc", ink: "#3d1d13" },
@@ -16,6 +16,36 @@ export const PAPERS = {
 } as const;
 
 export type Paper = keyof typeof PAPERS;
+
+/** The look of a new installation, as in `modules/notes.rs`. */
+export const DEFAULT_STYLE = {
+  font: "",
+  fontSize: 15,
+  lineSpacing: 145,
+  opacity: 100,
+  color: null as string | null,
+  ink: null as string | null,
+};
+
+/** The luminance at which black and white text are equally readable (WCAG). */
+const MIDDLE = 0.179;
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const part = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Background and text colour of a note; on an own background, readable text. */
+export function colorsOf(note: { paper: Paper; style: { color: string | null; ink: string | null } }) {
+  const { color, ink } = note.style;
+  const paper = color ?? PAPERS[note.paper].paper;
+  const dark = luminance(paper) < MIDDLE;
+  const readable = color ? (dark ? "#f7f5f0" : "#1b1a17") : PAPERS[note.paper].ink;
+  return { paper, ink: ink ?? readable, dark };
+}
 
 export const OPEN = "☐";
 export const DONE = "☑";

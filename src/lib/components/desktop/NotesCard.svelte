@@ -6,13 +6,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import { deleteNote, listNotes, noteNew, onNotesChanged, openNote, restoreNote, trashNote } from "$lib/api";
+  import { deleteNote, listNotes, noteNew, notesMenuGet, notesMenuSet, onNotesChanged, openNote, restoreNote, trashNote } from "$lib/api";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import SystemSwitch from "$lib/components/SystemSwitch.svelte";
   import { formatDateTime } from "$lib/format";
   import { t } from "$lib/i18n";
-  import { PAPERS, progress, readLines } from "$lib/notes";
+  import { colorsOf, progress, readLines } from "$lib/notes";
   import { locale } from "$lib/stores/locale.svelte";
   import { fold } from "$lib/toolSearch";
   import type { Note } from "$lib/types";
@@ -27,12 +28,23 @@
   const trashed = $derived((notes ?? []).filter((note) => note.trashedAt !== null));
   const shown = $derived(kept.filter((note) => fold(note.text).includes(fold(query.trim()))));
 
+  /** Changes can arrive faster than the list: one request, then the newest. */
+  let loading = false;
+  let stale = false;
   async function refresh() {
+    stale = true;
+    if (loading) return;
+    loading = true;
     try {
-      notes = await listNotes();
+      while (stale) {
+        stale = false;
+        notes = await listNotes();
+      }
       failed = false;
     } catch {
       failed = true;
+    } finally {
+      loading = false;
     }
   }
 
@@ -99,7 +111,7 @@
   {:else}
     <ul class="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3">
       {#each shown as note (note.id)}
-        {@const colors = PAPERS[note.paper]}
+        {@const colors = colorsOf(note)}
         {@const tasks = progress(readLines(note.text, locale.current))}
         <li class={sheet} style:background={colors.paper} style:color={colors.ink}>
           <button
@@ -135,7 +147,7 @@
         <ul class="flex flex-col gap-1">
           {#each trashed as note (note.id)}
             <li class="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2">
-              <span class="size-3 shrink-0 rounded-full" style:background={PAPERS[note.paper].paper} aria-hidden="true"></span>
+              <span class="size-3 shrink-0 rounded-full" style:background={colorsOf(note).paper} aria-hidden="true"></span>
               <span class="min-w-0 flex-1 truncate text-sm text-ink">{excerpt(note).replaceAll("\n", " · ")}</span>
               <button type="button" class="btn-outline" onclick={() => void run(restoreNote(note.id))}>{t("notes.restore")}</button>
               <button type="button" class="btn-ghost" onclick={() => (deleting = note)}>{t("notes.delete")}</button>
@@ -145,6 +157,17 @@
       {/if}
     </div>
   {/if}
+
+  <div class="border-t border-surface-3 pt-3">
+    <SystemSwitch
+      id="notes-menu"
+      label={t("notes.menu.label")}
+      hint={t("notes.menu.hint")}
+      error={t("notes.menu.error")}
+      read={notesMenuGet}
+      write={notesMenuSet}
+    />
+  </div>
 </section>
 
 <ConfirmDialog
