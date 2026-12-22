@@ -1274,6 +1274,13 @@ mod tray {
             Some(secs) => format!("WinKnife — {} left", format_remaining(secs)),
             None => "WinKnife".to_owned(),
         };
+        // Asked every second: only a changed text is worth a call into Explorer.
+        static SHOWN: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let Ok(mut shown) = SHOWN.lock() else { return };
+        if *shown == text {
+            return;
+        }
+        shown.clone_from(&text);
         let _: Result<(), _> = TrayIcon::set_tooltip(&tray, Some(text));
     }
 }

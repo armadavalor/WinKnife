@@ -217,7 +217,7 @@ try {
 let paused=false, lost=false, raf=null, last=null, elapsed=0, next=0;
 function frame(now) {
   raf=requestAnimationFrame(frame);
-  if (now+.001<next) return;
+  if (now+2<next) return;
   next = now+interval;
   if (last!==null) elapsed+=(now-last)/1000;
   last=now;

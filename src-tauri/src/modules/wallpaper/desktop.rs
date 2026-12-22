@@ -36,7 +36,8 @@ struct DisplayState {
     offsets: Vec<Rect>,
     navigation: Arc<Mutex<Navigation>>,
     process_failed: Arc<AtomicBool>,
-    paused: Arc<AtomicBool>,
+    /// Per monitor, in the order of `offsets`.
+    paused: Arc<Mutex<Vec<bool>>>,
     browser_retry: Option<Instant>,
     isolated: bool,
 }
@@ -54,6 +55,9 @@ pub(crate) struct Engine {
     needs_tick: AtomicBool,
     queued: AtomicBool,
     display: Mutex<DisplayState>,
+    /// Reloaded only after a change, so the one-second tick on the main thread
+    /// never waits for a long database write.
+    config: Mutex<Configuration>,
 }
 
 impl Engine {
@@ -65,6 +69,7 @@ impl Engine {
             needs_tick: AtomicBool::new(false),
             queued: AtomicBool::new(false),
             display: Mutex::new(DisplayState::default()),
+            config: Mutex::new(config.clone()),
         }
     }
 
@@ -90,8 +95,8 @@ impl Engine {
         let handle = app.clone();
         if let Err(err) = app.run_on_main_thread(move || {
             let Some(engine) = handle.try_state::<Self>() else { return };
-            engine.needs_tick.store(false, Ordering::Release);
-            if let Err(err) = engine.sync(&handle) {
+            let changed = engine.needs_tick.swap(false, Ordering::AcqRel);
+            if let Err(err) = engine.sync(&handle, changed) {
                 tracing::warn!(error = %err, "wallpaper: desktop update failed");
             }
             engine.queued.store(false, Ordering::Release);
@@ -101,12 +106,16 @@ impl Engine {
         }
     }
 
-    fn sync<R: Runtime>(&self, app: &AppHandle<R>) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(db) = crate::managed_database(app) else { return Ok(()) };
-        let config = super::load(&db)?;
+    fn sync<R: Runtime>(&self, app: &AppHandle<R>, changed: bool) -> Result<(), Box<dyn std::error::Error>> {
+        let mut config = self.config.lock().map_err(|_| "wallpaper configuration is poisoned")?;
+        if changed {
+            let Some(db) = crate::managed_database(app) else { return Ok(()) };
+            *config = super::load(&db)?;
+        }
         let enabled = self.permitted && config.preferences.enabled;
         self.enabled.store(enabled, Ordering::Release);
         if !enabled {
+            drop(config);
             self.stop(app);
             return Ok(());
         }
@@ -166,10 +175,11 @@ impl Engine {
                 Navigation::default();
         }
 
-        let paused = self
-            .platform
-            .pause_signals()
-            .should_pause(config.preferences.pause_on_battery);
+        let paused = if self.platform.pause_signals().should_pause(config.preferences.pause_on_battery) {
+            vec![true; display.offsets.len()]
+        } else {
+            self.platform.covered()
+        };
         let next = page_url(&config, &display.offsets)?;
         let should_navigate = {
             let mut navigation = display.navigation.lock()
@@ -186,12 +196,14 @@ impl Engine {
                 true
             }
         };
+        let mut shown = display.paused.lock().map_err(|_| "wallpaper playback state is poisoned")?;
         if should_navigate {
-            display.paused.store(paused, Ordering::Release);
+            *shown = paused;
+            drop(shown);
             window.navigate(next)?;
-        } else if paused != display.paused.load(Ordering::Acquire) {
-            emit_pause(&window, paused)?;
-            display.paused.store(paused, Ordering::Release);
+        } else if paused != *shown {
+            emit_pause(&window, &paused)?;
+            *shown = paused;
         }
         Ok(())
     }
@@ -246,7 +258,8 @@ fn build_window<R: Runtime>(
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_page_load(move |window, payload| {
             if payload.event() == PageLoadEvent::Finished && is_origin(payload.url()) {
-                if let Err(err) = emit_pause(&window, paused.load(Ordering::Acquire)) {
+                let paused = paused.lock().map(|paused| paused.clone()).unwrap_or_default();
+                if let Err(err) = emit_pause(&window, &paused) {
                     tracing::warn!(error = %err, "wallpaper: initial playback state failed");
                 }
             }
@@ -432,7 +445,32 @@ fn page_url(config: &Configuration, monitors: &[Rect]) -> Result<Url, Box<dyn st
     Ok(url)
 }
 
-fn emit_pause<R: Runtime>(window: &WebviewWindow<R>, paused: bool) -> tauri::Result<()> {
-    let event = if paused { "winknife:pause" } else { "winknife:resume" };
-    window.eval(format!("window.dispatchEvent(new Event('{event}'));"))
+/// Tell the page which monitors are hidden. Packages that span the desktop
+/// only see "pause" once every monitor is; the per-monitor host reads `detail`.
+fn emit_pause<R: Runtime>(window: &WebviewWindow<R>, paused: &[bool]) -> tauri::Result<()> {
+    window.eval(pause_script(paused))
+}
+
+fn pause_script(paused: &[bool]) -> String {
+    let event = if !paused.is_empty() && paused.iter().all(|paused| *paused) {
+        "winknife:pause"
+    } else {
+        "winknife:resume"
+    };
+    format!("window.dispatchEvent(new CustomEvent('{event}', {{ detail: {paused:?} }}));")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pause_script;
+
+    #[test]
+    fn spanning_packages_pause_only_when_every_monitor_is_hidden() {
+        assert_eq!(
+            pause_script(&[true, false]),
+            "window.dispatchEvent(new CustomEvent('winknife:resume', { detail: [true, false] }));"
+        );
+        assert!(pause_script(&[true, true]).contains("winknife:pause"));
+        assert!(pause_script(&[]).contains("winknife:resume"));
+    }
 }

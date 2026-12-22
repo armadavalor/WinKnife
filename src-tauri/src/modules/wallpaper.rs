@@ -100,7 +100,7 @@ impl Default for Configuration {
             packages: vec![Package {
                 id: PILOT.to_owned(),
                 name: "Kızıl Yelken".to_owned(),
-                layout: Layout::VirtualDesktop,
+                layout: Layout::PerMonitor,
             }],
         }
     }
@@ -866,8 +866,8 @@ mod tests {
     #[test]
     fn the_user_can_override_a_package_layout() {
         let db = Database::new(crate::core::db::open_in_memory().unwrap());
-        let config = set_layout(&db, PILOT, Layout::PerMonitor).unwrap();
-        assert_eq!(config.selected().map(|pack| pack.layout), Some(Layout::PerMonitor));
+        let config = set_layout(&db, PILOT, Layout::VirtualDesktop).unwrap();
+        assert_eq!(config.selected().map(|pack| pack.layout), Some(Layout::VirtualDesktop));
         assert!(set_layout(&db, "missing", Layout::PerMonitor).is_err());
     }
 
@@ -889,7 +889,7 @@ mod tests {
         assert!(!config.preferences.enabled);
         assert!(config.preferences.pause_on_battery);
         assert_eq!(config.preferences.fps, 30);
-        assert_eq!(config.selected().map(|pack| pack.layout), Some(Layout::VirtualDesktop));
+        assert_eq!(config.selected().map(|pack| pack.layout), Some(Layout::PerMonitor));
     }
 
     #[test]
