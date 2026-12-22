@@ -103,9 +103,11 @@
   }
 
   function onshortcut(event: KeyboardEvent) {
-    if (event.key === "Escape" && menu) {
-      menu = false;
-      editor?.focus();
+    if (event.key === "Escape") {
+      if (menu) {
+        menu = false;
+        editor?.focus();
+      } else editor?.escape();
     }
     if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "n") {
       event.preventDefault();
@@ -304,20 +306,7 @@
       <p role="alert" class="mx-3 mt-2 shrink-0 text-xs font-semibold">{t("notes.notSaved")}</p>
     {/if}
 
-    <NoteEditor
-      bind:this={editor}
-      text={note.text}
-      marks={note.marks}
-      {style}
-      dark={colors.dark}
-      onchange={write}
-    />
-    <footer class="flex h-8 shrink-0 items-center px-1 {quiet}">
-      <button type="button" class={button} aria-label={t("notes.task")} title="{t('notes.task')} (Ctrl+Enter)" onclick={() => editor?.task()}>
-        <Icon name="list-checks" class="size-4" />
-      </button>
-    </footer>
-
+    <!-- Before the text, so that Tab leads from the button into the menu. -->
     {#if menu}
       <div
         data-menu
@@ -379,6 +368,20 @@
         </div>
       </div>
     {/if}
+
+    <NoteEditor
+      bind:this={editor}
+      text={note.text}
+      marks={note.marks}
+      {style}
+      dark={colors.dark}
+      onchange={write}
+    />
+    <footer class="flex h-8 shrink-0 items-center px-1 {quiet}">
+      <button type="button" class={button} aria-label={t("notes.task")} title="{t('notes.task')} (Ctrl+Enter)" onclick={() => editor?.task()}>
+        <Icon name="list-checks" class="size-4" />
+      </button>
+    </footer>
   {:else if failed}
     <p role="alert" class="px-3 text-xs font-semibold">{t("notes.notSaved")}</p>
   {/if}

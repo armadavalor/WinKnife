@@ -126,3 +126,14 @@ test("a heading stays on its lines", () => {
   const two = setMark(setMark([], 0, 1, "spacing", "wide"), 2, 3, "spacing", "tight");
   assert.deepEqual(looks(edit(two, "a\nb", 1, 2, "").marks), ["spacing:wide 0-2"]);
 });
+
+test("a line format taken from one line stays away after the next edit", () => {
+  const text = "one\ntwo\nend";
+  const all = setMark([], 0, 11, "heading", "on");
+  const after = (marks: Mark[]) => looks(edit(marks, text, 11, 11, "!").marks);
+  assert.deepEqual(after(setMark(all, 0, 3, "heading", null)), ["heading:on 4-12"]);
+  assert.deepEqual(after(setMark(all, 4, 7, "heading", null)), ["heading:on 0-3", "heading:on 8-12"]);
+  assert.deepEqual(after(setMark(all, 8, 11, "heading", null)), ["heading:on 0-7"]);
+  const wide = setMark([], 0, 7, "spacing", "wide");
+  assert.deepEqual(after(setMark(wide, 4, 7, "spacing", "tight")), ["spacing:wide 0-3", "spacing:tight 4-7"]);
+});

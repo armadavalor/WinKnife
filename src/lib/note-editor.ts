@@ -87,12 +87,15 @@ function apply(view: EditorView, edit: TextEdit | null): boolean {
   return true;
 }
 
-/** Tick, untick or start a task on the line of the caret, or at `position`. */
-export function toggleTask(view: EditorView, position?: number): boolean {
-  const { from, head } = view.state.selection.main;
-  const edit = toggleLine(view.state.doc.toString(), position ?? from);
-  // A click on a box leaves the caret where it was.
-  return apply(view, position === undefined ? edit : { ...edit, caret: head });
+/** Tick, untick or start a task on the line of the caret. */
+export function toggleTask(view: EditorView): boolean {
+  return apply(view, toggleLine(view.state.doc.toString(), view.state.selection.main.from));
+}
+
+/** Tick or untick the box at `position`; caret and scroll position stay. */
+function clickBox(view: EditorView, position: number) {
+  const { start, end, insert } = toggleLine(view.state.doc.toString(), position);
+  view.dispatch({ changes: { from: start, to: end, insert }, annotations: isolateHistory.of("full"), userEvent: "input" });
 }
 
 /** What the toolbar formats: whole lines for a heading or spacing. */
@@ -191,6 +194,12 @@ export function createEditor({ parent, text, marks, locale, label, hint, onchang
           ...standardKeymap,
         ]),
         EditorState.changeFilter.of((tr) => tr.newDoc.length <= Math.max(MAX_TEXT, tr.startState.doc.length)),
+        // Of a paste that is too long, as much as fits, never half a character.
+        EditorView.clipboardInputFilter.of((pasted, state) => {
+          const { from, to } = state.selection.main;
+          const room = Math.max(0, MAX_TEXT - state.doc.length + to - from);
+          return pasted.length <= room ? pasted : pasted.slice(0, room).replace(/[\ud800-\udbff]$/, "");
+        }),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": label, spellcheck: "true" }),
         placeholder(hint),
@@ -208,7 +217,7 @@ export function createEditor({ parent, text, marks, locale, label, hint, onchang
           mousedown(event, view) {
             const box = event.button === 0 && event.target instanceof Element && event.target.closest(".box");
             if (!box) return false;
-            toggleTask(view, view.posAtDOM(box));
+            clickBox(view, view.posAtDOM(box));
             return true;
           },
           // Without a selection these would take the whole line.

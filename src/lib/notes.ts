@@ -165,23 +165,28 @@ export function isLineMark(kind: MarkKind): boolean {
 
 /** Give `from`..`to` a look of one kind, or take it away with null. */
 export function setMark(marks: readonly Mark[], from: number, to: number, kind: MarkKind, value: string | null): Mark[] {
+  // A line format ends before the line break, or it would reach the next line.
+  const gap = isLineMark(kind) ? 1 : 0;
   const next = marks.flatMap((mark) =>
     mark.kind !== kind || mark.to <= from || mark.from >= to
       ? [mark]
-      : [{ ...mark, to: from }, { ...mark, from: to }].filter((part) => part.from < part.to),
+      : [{ ...mark, to: from - gap }, { ...mark, from: to + gap }].filter((part) => part.from < part.to),
   );
   if (value !== null && from < to) next.push({ from, to, kind, value });
   return joined(next);
 }
 
-/** Ranges that touch and look the same become one. */
+/** Ranges that touch and look the same become one; of two that overlap, the first wins. */
 function joined(marks: Mark[]): Mark[] {
   const result: Mark[] = [];
   for (const mark of marks.sort((a, b) => a.kind.localeCompare(b.kind) || a.from - b.from)) {
     const last = result.at(-1);
-    if (last && last.kind === mark.kind && last.value === mark.value && last.to >= mark.from) {
-      result[result.length - 1] = { ...last, to: Math.max(last.to, mark.to) };
-    } else result.push(mark);
+    if (!last || last.kind !== mark.kind || last.to < mark.from) result.push(mark);
+    else if (last.value === mark.value) result[result.length - 1] = { ...last, to: Math.max(last.to, mark.to) };
+    else {
+      const from = last.to + (isLineMark(mark.kind) ? 1 : 0);
+      if (from < mark.to) result.push({ ...mark, from });
+    }
   }
   return result;
 }
@@ -221,10 +226,8 @@ export function mapMarks(
     }
     return [{ ...mark, from, to }];
   });
-  // Joining lines can bring two line formats together; the first one wins.
-  return moved
-    .filter((mark) => isLineMark(mark.kind))
-    .reduceRight((kept, mark) => setMark(kept, mark.from, mark.to, mark.kind, mark.value), joined(moved.filter((mark) => !isLineMark(mark.kind))));
+  // Joining lines can bring two line formats together.
+  return joined(moved);
 }
 
 /* -------------------------------------------------------------------------

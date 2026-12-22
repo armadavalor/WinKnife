@@ -107,9 +107,9 @@
     set(kind, on ? null : "on");
   }
 
-  /** Escape goes one step back: from the choices to the toolbar to the text. */
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !bar || !view) return;
+  /** One step back: from the choices to the toolbar to the text. */
+  export function escape() {
+    if (!bar || !view) return;
     if (choosing) choosing = null;
     else view.dispatch({ selection: { anchor: view.state.selection.main.head } });
     view.focus();
@@ -143,13 +143,13 @@
 
 <svelte:window
   bind:innerWidth={windowWidth}
-  {onkeydown}
   onfocus={follow}
   onblur={follow}
   onmouseup={() => {
     selecting = false;
     follow();
   }}
+  ondragstart={() => (selecting = false)}
 />
 
 {#snippet spacingIcon(gap: number)}
