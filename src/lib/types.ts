@@ -8,6 +8,8 @@
  * these interfaces describe.
  */
 
+import type { Mark } from "$lib/notes";
+
 /* -------------------------------------------------------------------------
  * core/error.rs
  * ---------------------------------------------------------------------- */
@@ -263,6 +265,8 @@ export interface ScanProgress {
   pct: number | null;
   /** Items to get through when the total is known (the cleaner's analyse phase). */
   itemsTotal: number | null;
+  /** Bytes counted so far, for walks that size what they see (the disk map). */
+  bytesScanned?: number | null;
 }
 
 /** Payload of `scan:done`. */
@@ -581,9 +585,14 @@ export type TreemapCategory =
   | "audio"
   | "archive"
   | "code"
-  | "app"
-  | "document"
+  | "system"
   | "other";
+
+/** Bytes of one category below a folder. */
+export interface CategorySize {
+  category: TreemapCategory;
+  bytes: number;
+}
 
 /** One rectangle to draw. */
 export interface TreeChild {
@@ -607,6 +616,10 @@ export interface TreeChild {
   itemCount: number;
   /** A plain file's mtime when the map read it; `null` for anything else. */
   modified: string | null;
+  /** Files it stands for: everything below a folder, `1` for a file. */
+  fileCount: number;
+  /** A folder's biggest category by bytes; `null` for files or when unknown. */
+  dominant: TreemapCategory | null;
 }
 
 /** A path the disk map's tag list could not take, with Rust's reason. */
@@ -638,6 +651,10 @@ export interface TreeLevel {
   folded: number;
   unreadableBelow: number;
   compressedBelow: number;
+  /** Files below this folder, at every depth. */
+  fileCount: number;
+  /** Bytes per category below this folder, largest first, empty ones left out. */
+  categoryBytes: CategorySize[];
   /** Root first, this directory last. */
   breadcrumb: string[];
 }
@@ -1019,6 +1036,76 @@ export interface KeepAwakeStatus {
   display: boolean;
 }
 
+/** Where a note sits among other windows. */
+export type NoteLayer = "normal" | "top" | "desktop";
+
+/** The part of a sticky note its own window edits. Times are Unix milliseconds. */
+export interface NoteContent {
+  text: string;
+  /** Formatting; positions count UTF-16 units, as JavaScript does. */
+  marks: Mark[];
+  paper: "straw" | "shell" | "sage" | "sky" | "lilac" | "ink";
+  layer: NoteLayer;
+  /** Rolled up to its title. */
+  folded: boolean;
+  remindAt: number | null;
+  /** The reminder went off and nobody has answered it yet. */
+  due: boolean;
+  /** Shown only while this app is in front. */
+  app: string | null;
+}
+
+/** How a note looks; see `Style` in `modules/notes.rs`. */
+export interface NoteStyle {
+  /** Empty for the default font. */
+  font: string;
+  fontSize: number;
+  /** Percent of the font size. */
+  lineSpacing: number;
+  /** Of the background, in percent. */
+  opacity: number;
+  /** `#rrggbb` instead of the paper's colour. */
+  color: string | null;
+  /** `#rrggbb`, or null for a colour that suits the background. */
+  ink: string | null;
+}
+
+export interface Note extends NoteContent {
+  id: string;
+  style: NoteStyle;
+  /** When the background picture was set. */
+  image: number | null;
+  /** Unscaled width and height. */
+  size: [number, number] | null;
+  open: boolean;
+  trashedAt: number | null;
+  updatedAt: number;
+}
+
+/** The four choices of the Windows + P menu. */
+export type DisplayTopology = "internal" | "clone" | "extend" | "external";
+
+/** A connected screen; `placement` is null while it is off. */
+export interface DisplayRow {
+  id: string;
+  name: string | null;
+  internal: boolean;
+  placement: { x: number; y: number; width: number; height: number; refresh: [number, number] } | null;
+}
+
+export interface DisplaysView {
+  displays: DisplayRow[];
+  topology: DisplayTopology | null;
+  presets: { id: string; name: string; available: boolean; current: boolean }[];
+  canUndo: boolean;
+}
+
+export type DisplayChange =
+  | { kind: "topology"; topology: DisplayTopology }
+  | { kind: "display"; id: string; on: boolean }
+  | { kind: "preset"; id: string }
+  | { kind: "undo" };
+
 /** A connected display. A null percentage means hardware control is unavailable. */
 export interface MonitorBrightnessRow {
   id: string;
@@ -1162,7 +1249,6 @@ export type HostsDiffLine =
 
 /** `hosts_preview`: validation and diff. Writes nothing. */
 export interface HostsPreview {
-  lines: HostsLine[];
   problems: HostsProblem[];
   diff: HostsDiffLine[];
   changed: boolean;
@@ -1632,12 +1718,37 @@ export interface WallpaperPreferences {
 export interface WallpaperPackage {
   id: string;
   name: string;
-  layout: "virtual-desktop" | "per-monitor";
+  layout: WallpaperLayout;
 }
+
+/** How a wallpaper package covers several monitors. */
+export type WallpaperLayout = "virtual-desktop" | "per-monitor";
 
 export interface WallpaperConfiguration {
   preferences: WallpaperPreferences;
   packages: WallpaperPackage[];
+}
+
+/** What a wallpaper import reads: a package folder, a video file or a Wallpaper Engine project. */
+export type WallpaperSource = "folder" | "video" | "wallpaperEngine";
+
+/** Bytes copied by a running wallpaper import; `total` is null for folders. */
+export interface WallpaperImportProgress {
+  copied: number;
+  total: number | null;
+}
+
+/** Wallpaper Engine project type; only video and web can be imported. */
+export type WorkshopKind = "video" | "web" | "scene" | "application" | "unknown";
+
+/** A Wallpaper Engine project found in a Steam library. */
+export interface WorkshopProject {
+  path: string;
+  title: string;
+  kind: WorkshopKind;
+  hasPreview: boolean;
+  /** It declares settings Wallpaper Engine would pass in; WinKnife shows the defaults. */
+  usesProperties: boolean;
 }
 
 export type TaskbarMode = "normal" | "clear" | "opaque" | "blur" | "acrylic";

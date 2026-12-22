@@ -3048,3 +3048,112 @@ The existing native tray menu gets a Brightness submenu with built-in and saved 
 quick levels, and undo. It reuses the tray icon and main window. Game uses a 50%
 contrast baseline on supported external displays. Reading and Night adjust
 brightness.
+
+## 2026-12-21 — Tray without a WebView
+
+Closing to the tray now destroys the main window and its WebView2 instead of
+hiding it; the tray "Open" item, the brightness submenu and a second launch
+build it again from its `tauri.conf.json` entry (`create: false`, so a
+`--background` sign-in start never creates it). `RunEvent::ExitRequested`
+without an exit code is prevented, so the app stays when the last window goes.
+
+- Display, session and power notifications (wallpaper) and the brightness
+  display-change watch moved from the main window's HWND to a hidden top-level
+  listener window that lives as long as the app.
+- The scheduled scan check also runs from the Rust ticker (first after 60 s,
+  then every 5 min) while the main window is closed; the open window keeps
+  asking on its own. The update check still runs only when the window opens.
+- Window geometry is saved as the inner size, which `set_size` restores; the
+  outer size grew the window by its frame on every reopen.
+
+Measured on a release build with a separate identifier (idle, 10 s samples):
+window open 454 MB working set / 395 MB private, 7 processes; tray with the
+wallpaper off 35 MB / 13 MB, 1 process (was ~668 MB); `--background` start
+19 MB / 8 MB; tray with Kızıl Yelken 353 MB / 293 MB. Reopening from the tray
+shows the window in 150–420 ms and the UI is ready in 550–850 ms.
+
+## 2026-12-21 — Page titles in the title bar, pin tiles, inline tool search
+
+- Page headers are gone from every page: the title bar already names the page. `PageHeader` now renders a screen-reader-only `h1` and hands its info text to a small `pageInfo` store; the title bar shows it as an (i) next to the page name (`TitleInfo`). Pages without info show no (i).
+- Dashboard pins are uniform frosted tiles (same glass as `.panel`, accent icon). In edit mode tiles reorder by pointer drag (drop onto another tile takes its place) or Alt+←/→, unpin with a corner × or Delete, and unpinned tools appear as dashed tiles to click and pin. `movePinnedTo` replaces `movePinned` and has unit tests.
+- Tool search is an inline combobox in the sidebar: results drop under the box with icon, name and group; Ctrl+K focuses it. The modal is removed.
+
+## 2026-12-22 — Wallpaper pacing, displays, sticky notes
+
+**Wallpaper.** `playback.js` skipped a frame whenever the animation callback came
+a little early, so a 30 fps cap ran at 24 with every fourth gap twice as long. It
+now paces against a schedule: 28.8 fps, all gaps 35 ms. `covered()` is decided per
+monitor and passed to `host.html`, so one covered screen rests while the other
+plays (GPU 9.4 → 6.5 % on the test pack with one of two covered; 0 fps with both).
+The per-second tick reads a cached config, and the WAL is truncated to 8 MiB.
+
+**Displays** (`modules/displays.rs`, `core/platform/displays/`). Layouts go through
+`SetDisplayConfig`, always validated first. A layout that has never been kept on
+this machine, or one that turns off every screen now on, asks in a native dialog
+for 15 s and is reverted without an answer. It is written to Windows' own database
+only after that, so a restart in between brings the old layout back;
+the previous layout is stored before the change, so Undo survives a restart. The
+tray menu moved from `lib.rs` to `tray.rs` and is localised.
+
+**Sticky notes** (`modules/notes.rs`, `modules/notes/window.rs`, `/note`). One
+frameless window per note, one settings row per note, written at most once a
+second and on exit. `may_call` in `lib.rs` limits a `note-*` window to the
+`note_*` commands, which only ever act on that window's own note. Text is plain:
+tasks are `☐`/`☑` characters. Sums use a small parser (`src/lib/notes.ts`), no
+`eval`. The shell moved from `+layout.svelte` to `Shell.svelte` so a note does
+not load it.
+
+- All windows now share `BROWSER_ARGS` with `--process-per-site`: three notes plus
+  the main window went from 624 to 382 MB working set. A crash of that renderer
+  takes the main window and the notes together; the texts are kept in Rust.
+- tao's `always_on_bottom` refuses any raise, which hid due reminders. Notes on
+  the desktop are sent to the back with `SetWindowPos` instead.
+- Alt+F4 asks the page to save and close itself; a second one closes the window
+  without it. Only moves the user makes are stored, so notes return to their
+  screen when it comes back.
+- Not exercised on real hardware: switching a screen off (validation only), and
+  two graphics adapters (unit test only).
+- Deferred: snapping, syncing and pictures in notes.
+
+## 2026-12-22 — note settings and the New menu
+
+**Note settings** (`/note/settings`, window `note-<id>:style`). `Style` is stored
+beside `Content` and saved by its own command, so a text save that is on its way
+cannot undo a colour. The note itself is the preview. A new note takes over the
+style of the note written in last, not its picture. Pictures are scaled in the
+page to at most 1920 px, sent as WebP and kept in their own row
+(`note-image.<id>`), which goes when the note is deleted for good; nothing is
+written next to the user's file.
+
+- Note windows are transparent and the page paints the background. A see-through
+  note has no shadow: DWM fills the frame of a shadowed window with white behind
+  the page. `follow_opacity` switches it and keeps the page in place.
+- Font names come from GDI (`core/platform/fonts.rs`).
+
+**New menu** (`new_menu.rs`). `.winknife-note` has a `ShellNew\Command`, so
+Explorer runs `winknife.exe --new-note` and creates no file. Per-user, off by
+default; the switch removes every value and the uninstaller hook
+(`installer/hooks.nsh`) removes the keys, except during an update. `--new-note`
+starts a note without the main window, also when WinKnife was not running.
+
+## 2026-12-23 — Sticky notes: formatting toolbar and a simpler menu
+
+**Built.**
+- Selecting text shows a toolbar beside it: bold (Ctrl+B), heading, text colour,
+  highlight, line spacing (`src/lib/components/note/NoteEditor.svelte`).
+- Note settings have their own button in the header. The options menu is a small
+  popup: paper, reminder as a list, place as a list (with "only with this app"),
+  roll up, trash. The header buttons show only while the note is used.
+
+**Decisions.**
+- The text stays plain; formatting is a list of ranges beside it (`marks` in
+  `Content`). Old notes load unchanged, search and copying work as before, and an
+  older version still reads the text.
+- The textarea over a styled copy cannot change letter widths, so the editor is
+  now CodeMirror 6 (`src/lib/note-editor.ts`). It draws the ranges as decorations
+  and keeps them in its undo history.
+- Colours are stored by name and have a light and a dark value, so formatted text
+  stays readable when the paper changes.
+
+**Deferred.** Formatting is not copied with the text, and the cards on the Desktop
+page show notes without it.

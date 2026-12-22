@@ -4,7 +4,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatBytes, formatCount, formatRelativeDays, formatRemaining, truncatePath } from "./format.ts";
+import {
+  formatBytes,
+  formatCount,
+  formatRelativeDays,
+  formatRemaining,
+  formatSpan,
+  nextClockTime,
+  truncatePath,
+} from "./format.ts";
 
 test("large counts are grouped", () => {
   assert.equal(formatCount(2530292, "en-US"), "2,530,292");
@@ -54,4 +62,21 @@ test("durations and day counts are localized", () => {
   const from = new Date("2026-01-01T00:00:00Z");
   assert.equal(formatRelativeDays("2026-01-04T00:00:00Z", from, "tr-TR"), "3 gün");
   assert.equal(formatRelativeDays("2026-01-04T00:00:00Z", from, "en-US"), "3 days");
+});
+
+test("a span reads in hours and minutes, rounded up", () => {
+  assert.equal(formatSpan(72, "en-US"), "1 h 12 min");
+  assert.equal(formatSpan(120, "en-US"), "2 h");
+  assert.equal(formatSpan(14.2, "en-US"), "15 min");
+  assert.equal(formatSpan(72, "tr-TR"), "1 sa 12 dk");
+});
+
+test("a clock time still ahead is today, one already passed is tomorrow", () => {
+  const now = new Date(2026, 11, 21, 22, 18, 30);
+  const later = nextClockTime(now, 23, 30);
+  assert.equal(later.getDate(), 21);
+  assert.equal(later.getHours(), 23);
+  assert.equal(nextClockTime(now, 7, 0).getDate(), 22);
+  // The current minute has already started, so it means tomorrow.
+  assert.equal(nextClockTime(now, 22, 18).getDate(), 22);
 });

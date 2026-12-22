@@ -74,6 +74,11 @@ import type {
   MonitorBrightnessRow,
   MonitorCapabilities,
   BrightnessBatch,
+  DisplayChange,
+  DisplaysView,
+  Note,
+  NoteContent,
+  NoteStyle,
   BrightnessProfile,
   BrightnessProfiles,
   ShutdownTick,
@@ -91,7 +96,11 @@ import type {
   AppsList,
   SignerInfo,
   WallpaperConfiguration,
+  WallpaperImportProgress,
+  WallpaperLayout,
   WallpaperPreferences,
+  WallpaperSource,
+  WorkshopProject,
 } from "$lib/types";
 import { isApiError } from "$lib/types";
 
@@ -156,8 +165,15 @@ export const EVENTS = {
   launchNavigate: "launch:navigate",
   keepAwakeChanged: "keep-awake:changed",
   monitorBrightnessChanged: "monitor-brightness:changed",
+  displaysChanged: "displays:changed",
+  notesChanged: "notes:changed",
+  noteChanged: "note:changed",
+  noteClose: "note:close",
+  noteStyled: "note:styled",
   repairOutput: "repair:output",
   updateProgress: "update:progress",
+  closeRequested: "window:close-requested",
+  wallpaperImportProgress: "wallpaper:import-progress",
 } as const;
 
 /* -------------------------------------------------------------------------
@@ -840,6 +856,139 @@ export function setBrightnessTrayLocale(locale: string): Promise<void> {
   return invoke<void>("monitor_brightness_tray_locale", { locale });
 }
 
+/** Every sticky note, the trash included, the last edited first. */
+export function listNotes(): Promise<Note[]> {
+  return invoke<Note[]>("notes_list");
+}
+
+/** Put a note on the desktop, or bring it to the front. */
+export function openNote(id: string): Promise<void> {
+  return invoke<void>("notes_open", { id });
+}
+
+export function trashNote(id: string): Promise<void> {
+  return invoke<void>("notes_trash", { id });
+}
+
+export function restoreNote(id: string): Promise<void> {
+  return invoke<void>("notes_restore", { id });
+}
+
+/** Delete for good; the backend refuses a note that is not in the trash. */
+export function deleteNote(id: string): Promise<void> {
+  return invoke<void>("notes_delete", { id });
+}
+
+export function onNotesChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(EVENTS.notesChanged, () => handler());
+}
+
+/** Whether the desktop's New menu offers a sticky note. */
+export function notesMenuGet(): Promise<boolean> {
+  return invoke<boolean>("notes_menu_get");
+}
+
+export function notesMenuSet(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("notes_menu_set", { enabled });
+}
+
+/** Start a new note. */
+export function noteNew(): Promise<void> {
+  return invoke<void>("note_new");
+}
+
+/* The rest is for a note's own window and always means that note. */
+
+export function noteGet(): Promise<Note> {
+  return invoke<Note>("note_get");
+}
+
+export function noteEdit(content: NoteContent): Promise<void> {
+  return invoke<void>("note_edit", { content });
+}
+
+export function noteClose(): Promise<void> {
+  return invoke<void>("note_close");
+}
+
+export function noteTrash(): Promise<void> {
+  return invoke<void>("note_trash");
+}
+
+/** Apps a note can be tied to, the last used first. */
+export function noteApps(): Promise<string[]> {
+  return invoke<string[]>("note_apps");
+}
+
+export function onNoteChanged(handler: (note: Note) => void): Promise<UnlistenFn> {
+  return getCurrentWebview().listen<Note>(EVENTS.noteChanged, (event) => handler(event.payload));
+}
+
+/** Open the settings of this note in a window beside it. */
+export function noteSettings(): Promise<void> {
+  return invoke<void>("note_settings");
+}
+
+export function noteStyle(style: NoteStyle): Promise<void> {
+  return invoke<void>("note_style", { style });
+}
+
+/** The background picture, WebP in base64. */
+export function noteImage(): Promise<string | null> {
+  return invoke<string | null>("note_image");
+}
+
+export function noteImageSet(image: string | null): Promise<void> {
+  return invoke<void>("note_image_set", { image });
+}
+
+export function noteResize(width: number, height: number): Promise<void> {
+  return invoke<void>("note_resize", { width, height });
+}
+
+/** Installed font families. */
+export function noteFonts(): Promise<string[]> {
+  return invoke<string[]>("note_fonts");
+}
+
+/** The note's other window, the note or its settings, changed the look. */
+export function onNoteStyled(handler: (note: Note) => void): Promise<UnlistenFn> {
+  return getCurrentWebview().listen<Note>(EVENTS.noteStyled, (event) => handler(event.payload));
+}
+
+/** The window was asked to close, by Alt+F4 for example. */
+export function onNoteClose(handler: () => void): Promise<UnlistenFn> {
+  return getCurrentWebview().listen(EVENTS.noteClose, () => handler());
+}
+
+/** Connected screens, the mode in effect and the saved presets. */
+export function displaysView(): Promise<DisplaysView> {
+  return invoke<DisplaysView>("displays_view");
+}
+
+/** Change which screens are on. Resolves false when the change was taken back. */
+export function changeDisplays(change: DisplayChange): Promise<boolean> {
+  return invoke<boolean>("displays_change", { change });
+}
+
+export function saveDisplayPreset(name: string): Promise<void> {
+  return invoke<void>("displays_preset_save", { name });
+}
+
+export function deleteDisplayPreset(id: string): Promise<void> {
+  return invoke<void>("displays_preset_delete", { id });
+}
+
+/** Open Windows' own list of wireless displays. */
+export function openWirelessDisplays(): Promise<void> {
+  return invoke<void>("displays_cast");
+}
+
+/** Subscribe to screens connected, removed or rearranged, and preset changes. */
+export function onDisplaysChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(EVENTS.displaysChanged, () => handler());
+}
+
 /** Subscribe to Windows display topology changes. */
 export function onMonitorBrightnessChanged(handler: () => void): Promise<UnlistenFn> {
   return subscribe(EVENTS.monitorBrightnessChanged, handler);
@@ -874,6 +1023,13 @@ export function unlockerRequestClose(
 export async function pickFiles(): Promise<string[]> {
   const picked = await openDialog({ multiple: true, directory: false });
   return normalisePicked(picked);
+}
+
+/** Native picker for one video wallpaper. Resolves to `null` when cancelled. */
+export async function pickVideo(): Promise<string | null> {
+  const filters = [{ name: "Video", extensions: ["mp4", "webm", "mov"] }];
+  const picked = await openDialog({ multiple: false, directory: false, filters });
+  return normalisePicked(picked)[0] ?? null;
 }
 
 /** Native picker for one folder. Resolves to `[]` when cancelled. */
@@ -990,6 +1146,27 @@ export function onShutdownTick(
  * A second launch forwarded a `--module`: call {@link takeLaunchRoute}.
  * No payload; the route is pulled so it is opened once.
  */
+/** What closing the window does while something runs from the tray. */
+export type CloseBehavior = "ask" | "tray" | "quit";
+
+export function closeBehaviorGet(): Promise<CloseBehavior> {
+  return invoke<CloseBehavior>("close_behavior_get");
+}
+
+export function closeBehaviorSet(behavior: CloseBehavior): Promise<CloseBehavior> {
+  return invoke<CloseBehavior>("close_behavior_set", { behavior });
+}
+
+/** Answer the close question: hide to the tray or quit, optionally remembered. */
+export function windowCloseChoice(choice: "tray" | "quit", remember: boolean): Promise<void> {
+  return invoke<void>("window_close_choice", { choice, remember });
+}
+
+/** The backend asks the window what closing should do. */
+export function onCloseRequested(handler: () => void): Promise<UnlistenFn> {
+  return subscribe<null>(EVENTS.closeRequested, () => handler());
+}
+
 export function onLaunchNavigate(handler: () => void): Promise<UnlistenFn> {
   return subscribe<null>(EVENTS.launchNavigate, () => handler());
 }
@@ -1018,12 +1195,50 @@ export function wallpaperSave(preferences: WallpaperPreferences): Promise<Wallpa
   return invoke<WallpaperConfiguration>("wallpaper_save", { preferences });
 }
 
-export function wallpaperImport(source: string): Promise<WallpaperConfiguration> {
-  return invoke<WallpaperConfiguration>("wallpaper_import", { source });
+/** Copy a package folder, a video file or a Wallpaper Engine project into the library. */
+export function wallpaperImport(source: string, kind: WallpaperSource = "folder"): Promise<WallpaperConfiguration> {
+  return invoke<WallpaperConfiguration>("wallpaper_import", { source, kind });
+}
+
+/** Subscribe to wallpaper import progress. Resolves with the unsubscribe function. */
+export function onWallpaperImportProgress(
+  handler: (payload: WallpaperImportProgress) => void,
+): Promise<UnlistenFn> {
+  return subscribe(EVENTS.wallpaperImportProgress, handler);
+}
+
+/** Wallpaper Engine projects in this machine's Steam libraries. */
+export function wallpaperWorkshopList(): Promise<WorkshopProject[]> {
+  return invoke<WorkshopProject[]>("wallpaper_workshop_list");
+}
+
+/** A Wallpaper Engine project's preview image bytes, or null. */
+export function wallpaperWorkshopPreview(path: string): Promise<number[] | null> {
+  return invoke<number[] | null>("wallpaper_workshop_preview", { path });
 }
 
 export function wallpaperUnlist(id: string): Promise<WallpaperConfiguration> {
   return invoke<WallpaperConfiguration>("wallpaper_unlist", { id });
+}
+
+/** Whether WinKnife starts hidden in the tray at sign-in. */
+export function autostartGet(): Promise<boolean> {
+  return invoke<boolean>("autostart_get");
+}
+
+/** Add or remove the sign-in entry; returns the new state. */
+export function autostartSet(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("autostart_set", { enabled });
+}
+
+/** Choose how a wallpaper package spans the monitors. */
+export function wallpaperSetLayout(id: string, layout: WallpaperLayout): Promise<WallpaperConfiguration> {
+  return invoke<WallpaperConfiguration>("wallpaper_set_layout", { id, layout });
+}
+
+/** A package's `thumbnail.jpg` bytes, or null when it ships none. */
+export function wallpaperThumbnail(id: string): Promise<number[] | null> {
+  return invoke<number[] | null>("wallpaper_thumbnail", { id });
 }
 
 /** Current taskbar style preferences and desktop support. */

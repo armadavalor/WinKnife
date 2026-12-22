@@ -56,7 +56,7 @@
   {#if store.status === "loading" || store.status === "idle"}
     <LoadingNote text={t("contextMenu.loading")} />
   {:else if store.status === "error"}
-    <div class="flex flex-col items-start gap-3 rounded-xl border border-surface-3 bg-surface-1 p-5">
+    <div class="flex flex-col items-start gap-3 rounded-xl border border-surface-3/60 panel p-5">
       <p class="text-sm">{t("contextMenu.loadError")}</p>
       <button
         type="button"
@@ -84,7 +84,7 @@
     <ul class="flex flex-col gap-2">
       {#each store.entries as entry (entry.id)}
         {@const recommendation = store.recommendationOf(entry)}
-        <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-4">
+        <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-3/60 panel p-4">
           <div class="min-w-0 flex-1">
             <p class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{title(entry)}</span>

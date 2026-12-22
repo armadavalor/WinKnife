@@ -44,7 +44,7 @@ use crate::core::executor::{self, ExecEnvironment};
 use crate::core::history;
 use crate::core::module::{ModuleManifest, ModuleRegistry};
 use crate::core::platform::monitor_brightness::{Control, MonitorCapabilities};
-use crate::core::platform::{PowerAction, RecycleBin, SystemRegistry};
+use crate::core::platform::{fonts, PowerAction, RecycleBin, SystemRegistry};
 use crate::core::quarantine::{
     PurgeReport, Quarantine, QuarantineBatch, QuarantineItem, QuarantineStats, RestoreOutcome,
     RetentionPolicy,
@@ -55,6 +55,7 @@ use crate::core::types::{ExecOutcome, ExecReport};
 use crate::modules::apps::{AppsList, AppsService, SignerInfo};
 use crate::modules::archiver;
 use crate::modules::cleaner::{self, CleanerContext, CleanerSummary};
+use crate::modules::displays::{Change, DisplaysService, DisplaysView, Refusal};
 use crate::modules::duplicates::{self, folders, images, DuplicateProgress, DuplicateScan};
 use crate::modules::env_vars::{EnvChange, EnvListing, EnvPreview, EnvVarService};
 use crate::modules::hosts::{HostsBackup, HostsDocument, HostsPreview, HostsService, SaveOutcome};
@@ -64,6 +65,7 @@ use crate::modules::monitor_brightness::{
     BrightnessBatch, BrightnessProfile, BrightnessProfiles, MonitorBrightnessRow,
     MonitorBrightnessService,
 };
+use crate::modules::notes::{window as note_window, Content, Note, NotesService, Style};
 use crate::modules::repair::{RepairOutcome, RepairService, RepairTool, RepairToolInfo};
 use crate::modules::restore_point::{CreateOutcome, RestorePointService, RestorePointStatus};
 use crate::modules::scheduled_scan::{
@@ -285,6 +287,7 @@ fn run_cleaner_scan<R: Runtime>(
                     current_path: Some(path.display().to_string()),
                     pct: None,
                     items_total: None,
+                    bytes_scanned: None,
                 };
                 if let Err(err) = events::emit_scan_progress(app, &payload) {
                     tracing::debug!(error = %err, "scan progress event was not delivered");
@@ -329,6 +332,7 @@ fn run_cleaner_scan<R: Runtime>(
                     current_path: Some(path.display().to_string()),
                     pct: percent(done, total),
                     items_total: Some(total),
+                    bytes_scanned: None,
                 };
                 if let Err(err) = events::emit_scan_progress(app, &payload) {
                     tracing::debug!(error = %err, "scan progress event was not delivered");
@@ -779,6 +783,7 @@ pub async fn start_duplicate_scan<R: Runtime>(
                 current_path: Some(progress.current_path.display().to_string()),
                 pct: percent(progress.done, progress.total),
                 items_total: None,
+                bytes_scanned: None,
             };
             if let Err(err) = events::emit_scan_progress(&app, &payload) {
                 tracing::debug!(error = %err, "duplicate progress event was not delivered");
@@ -989,6 +994,7 @@ pub async fn start_similar_image_scan<R: Runtime>(
                 current_path: Some(progress.current_path.display().to_string()),
                 pct: percent(progress.done, progress.total),
                 items_total: None,
+                bytes_scanned: None,
             };
             if let Err(err) = events::emit_scan_progress(&app, &payload) {
                 tracing::debug!(error = %err, "image progress event was not delivered");
@@ -1212,6 +1218,7 @@ pub async fn start_empty_folder_scan<R: Runtime>(
                 current_path: Some(current.display().to_string()),
                 pct: None,
                 items_total: None,
+                bytes_scanned: None,
             };
             if let Err(err) = events::emit_scan_progress(&app, &payload) {
                 tracing::debug!(error = %err, "empty-folder progress event was not delivered");
@@ -1227,6 +1234,7 @@ pub async fn start_empty_folder_scan<R: Runtime>(
             current_path: Some(root.display().to_string()),
             pct: None,
             items_total: None,
+            bytes_scanned: None,
         };
         if let Err(err) = events::emit_scan_progress(&app, &initial) {
             tracing::debug!(error = %err, "initial empty-folder progress event was not delivered");
@@ -1357,6 +1365,7 @@ pub async fn start_uninstaller_scan<R: Runtime>(
                 current_path: Some(current.display().to_string()),
                 pct: None,
                 items_total: None,
+                bytes_scanned: None,
             };
             if let Err(err) = events::emit_scan_progress(&app, &payload) {
                 tracing::debug!(error = %err, "leftover progress event was not delivered");
@@ -1371,6 +1380,7 @@ pub async fn start_uninstaller_scan<R: Runtime>(
             current_path: None,
             pct: None,
             items_total: None,
+            bytes_scanned: None,
         };
         if let Err(err) = events::emit_scan_progress(&app, &initial) {
             tracing::debug!(error = %err, "initial leftover progress event was not delivered");
@@ -1499,6 +1509,7 @@ pub async fn start_archiver_scan<R: Runtime>(
             current_path: Some(root.display().to_string()),
             pct: None,
             items_total: None,
+            bytes_scanned: None,
         };
         if let Err(err) = events::emit_scan_progress(&app, &initial) {
             tracing::debug!(error = %err, "initial archiver progress event was not delivered");
@@ -1521,6 +1532,7 @@ pub async fn start_archiver_scan<R: Runtime>(
                     current_path: Some(current.display().to_string()),
                     pct: None,
                     items_total: None,
+                    bytes_scanned: None,
                 };
                 if let Err(err) = events::emit_scan_progress(&progress_app, &payload) {
                     tracing::debug!(error = %err, "archiver progress event was not delivered");
@@ -1791,6 +1803,7 @@ pub async fn treemap_scan<R: Runtime>(
                     current_path: Some(progress.current_path.display().to_string()),
                     pct: None,
                     items_total: None,
+                    bytes_scanned: Some(progress.bytes),
                 };
                 if let Err(err) = events::emit_scan_progress(&app, &payload) {
                     tracing::debug!(error = %err, "treemap progress event was not delivered");
@@ -2154,7 +2167,10 @@ pub async fn update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), ApiErro
         let installer_paused = Arc::clone(&paused);
         let update = app
             .updater_builder()
+            .installer_arg(crate::UPDATED_FLAG)
             .on_before_exit(move || {
+                // The installer ends the process without `RunEvent::Exit`.
+                note_window::flush(&before_exit);
                 if let Some(taskbar) = before_exit.try_state::<TaskbarStyle>() {
                     taskbar.pause_for_installer();
                     installer_paused.store(true, Ordering::Relaxed);
@@ -3711,6 +3727,93 @@ pub fn keep_awake_status(engine: State<'_, Arc<KeepAwake>>) -> Result<KeepAwakeS
     guarded("keep_awake_status", || Ok(engine.status()))
 }
 
+fn current_exe_text() -> crate::core::error::Result<String> {
+    Ok(std::env::current_exe()?.display().to_string())
+}
+
+/// What closing the window does while something runs from the tray.
+///
+/// # Errors
+/// Returns an error when settings storage cannot be read.
+#[tauri::command(async)]
+pub fn close_behavior_get(
+    db: State<'_, Arc<Database>>,
+) -> Result<crate::close_behavior::CloseBehavior, ApiError> {
+    guarded("close_behavior_get", || {
+        Ok(crate::close_behavior::load(&db)?)
+    })
+}
+
+/// Change what closing the window does.
+///
+/// # Errors
+/// Returns an error when settings storage cannot be written.
+#[tauri::command(async)]
+pub fn close_behavior_set(
+    db: State<'_, Arc<Database>>,
+    behavior: crate::close_behavior::CloseBehavior,
+) -> Result<crate::close_behavior::CloseBehavior, ApiError> {
+    guarded("close_behavior_set", || {
+        Ok(crate::close_behavior::save(&db, behavior)?)
+    })
+}
+
+/// The user's answer to the close question: keep running in the tray
+/// (`tray`) or end the app (`quit`), optionally remembered.
+///
+/// # Errors
+/// Returns an error for `ask`, or when the choice cannot be saved.
+#[tauri::command(async)]
+pub fn window_close_choice<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    choice: crate::close_behavior::CloseBehavior,
+    remember: bool,
+) -> Result<(), ApiError> {
+    guarded("window_close_choice", || {
+        use crate::close_behavior::CloseBehavior;
+        if choice == CloseBehavior::Ask {
+            return Err(CoreError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Choose tray or quit.",
+            ))
+            .into());
+        }
+        if remember {
+            crate::close_behavior::save(&db, choice)?;
+        }
+        if choice == CloseBehavior::Quit {
+            crate::quit_app(&app);
+        } else {
+            crate::close_main(&app);
+        }
+        Ok(())
+    })
+}
+
+/// Whether WinKnife starts hidden in the tray when the user signs in.
+#[tauri::command(async)]
+pub fn autostart_get() -> Result<bool, ApiError> {
+    guarded("autostart_get", || {
+        Ok(crate::autostart::enabled(
+            &SystemRegistry,
+            &current_exe_text()?,
+        )?)
+    })
+}
+
+/// Add or remove the per-user `Run` entry that starts WinKnife in the tray.
+#[tauri::command(async)]
+pub fn autostart_set(enabled: bool) -> Result<bool, ApiError> {
+    guarded("autostart_set", || {
+        Ok(crate::autostart::set(
+            &SystemRegistry,
+            &current_exe_text()?,
+            enabled,
+        )?)
+    })
+}
+
 /// Current taskbar style preferences and desktop support.
 #[tauri::command(async)]
 pub fn taskbar_style_get(service: State<'_, TaskbarStyle>) -> Result<TaskbarStatus, ApiError> {
@@ -3874,14 +3977,355 @@ pub async fn monitor_brightness_profile_undo(
     .await
 }
 
-/// Keep the native brightness menu in the selected interface language.
+/// Keep the tray menu in the selected interface language.
 #[tauri::command]
 pub fn monitor_brightness_tray_locale<R: tauri::Runtime>(
     app: AppHandle<R>,
     locale: String,
 ) -> Result<(), ApiError> {
     guarded("monitor_brightness_tray_locale", || {
-        crate::tray::set_brightness_locale(&app, &locale).map_err(brightness_error)
+        crate::tray::set_locale(&app, &locale).map_err(brightness_error)
+    })
+}
+
+/* -------------------------------------------------------------------------
+ * Displays
+ * ---------------------------------------------------------------------- */
+
+fn displays_error(refusal: &Refusal) -> ApiError {
+    tracing::warn!(%refusal, "display request refused");
+    ApiError::new(refusal.code(), refusal.to_string())
+}
+
+/// Connected screens, the mode in effect and the saved presets. Read-only.
+#[tauri::command]
+pub async fn displays_view(
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<DisplaysView, ApiError> {
+    guarded_async("displays_view", async {
+        let (db, service) = (Arc::clone(&db), Arc::clone(&service));
+        tauri::async_runtime::spawn_blocking(move || service.view(&db))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))
+    })
+    .await
+}
+
+/// Change which screens are on. A layout this PC has not shown before asks
+/// "keep it?" and goes back without a yes; the answer says whether it stayed.
+#[tauri::command]
+pub async fn displays_change<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    change: Change,
+) -> Result<bool, ApiError> {
+    guarded_async("displays_change", async {
+        tauri::async_runtime::spawn_blocking(move || crate::tray::change_displays(&app, &change))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))
+    })
+    .await
+}
+
+/// Save the layout in use as a preset.
+#[tauri::command]
+pub async fn displays_preset_save<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<(), ApiError> {
+    guarded_async("displays_preset_save", async {
+        let (db, service) = (Arc::clone(&db), Arc::clone(&service));
+        tauri::async_runtime::spawn_blocking(move || service.save_preset(&db, &name))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))?;
+        crate::tray::displays_changed(&app);
+        Ok(())
+    })
+    .await
+}
+
+/// Forget a preset. The screens stay as they are.
+#[tauri::command]
+pub fn displays_preset_delete<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    id: String,
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<(), ApiError> {
+    guarded("displays_preset_delete", || {
+        service
+            .delete_preset(&db, &id)
+            .map_err(|refusal| displays_error(&refusal))?;
+        crate::tray::displays_changed(&app);
+        Ok(())
+    })
+}
+
+/// Open Windows' own list of wireless displays.
+#[tauri::command]
+pub fn displays_cast() -> Result<(), ApiError> {
+    guarded("displays_cast", || Ok(crate::tray::open_cast()?))
+}
+
+/* -------------------------------------------------------------------------
+ * Sticky notes. `notes_*` belong to the main window; `note_*` may also be
+ * called by a note's own window, which can only reach itself.
+ * ---------------------------------------------------------------------- */
+
+fn own_note<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Result<String, ApiError> {
+    note_window::note_id(window.label())
+        .map(str::to_owned)
+        .ok_or_else(|| ApiError::new("notes_no_window", "Only a note's window can do that."))
+}
+
+/// Every note, the trash included, the last edited first.
+#[tauri::command]
+pub fn notes_list(notes: State<'_, Arc<NotesService>>) -> Result<Vec<Note>, ApiError> {
+    guarded("notes_list", || Ok(notes.list()))
+}
+
+/// Put a note on the desktop, or bring it to the front.
+#[tauri::command]
+pub async fn notes_open<R: tauri::Runtime>(app: AppHandle<R>, id: String) -> Result<(), ApiError> {
+    guarded_async("notes_open", async {
+        note_window::show(&app, id, true);
+        Ok(())
+    })
+    .await
+}
+
+/// Move a note to the trash; it can be restored from there.
+#[tauri::command]
+pub async fn notes_trash<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    id: String,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("notes_trash", async {
+        notes.trash(&id, note_window::now());
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Take a note out of the trash.
+#[tauri::command]
+pub fn notes_restore(id: String, notes: State<'_, Arc<NotesService>>) -> Result<(), ApiError> {
+    guarded("notes_restore", || {
+        notes.restore(&id);
+        Ok(())
+    })
+}
+
+/// Delete a note for good. Refused unless it is in the trash.
+#[tauri::command]
+pub fn notes_delete(id: String, notes: State<'_, Arc<NotesService>>) -> Result<(), ApiError> {
+    guarded("notes_delete", || {
+        if notes.delete(&id) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            "notes_not_in_trash",
+            "Only a note in the trash can be deleted for good.",
+        ))
+    })
+}
+
+/// Start a new note.
+#[tauri::command]
+pub async fn note_new<R: tauri::Runtime>(app: AppHandle<R>) -> Result<(), ApiError> {
+    guarded_async("note_new", async {
+        if note_window::create(&app) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            "notes_full",
+            "There are too many notes. Delete some from the trash first.",
+        ))
+    })
+    .await
+}
+
+/// The calling window's note.
+#[tauri::command]
+pub fn note_get<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<Note, ApiError> {
+    guarded("note_get", || {
+        notes
+            .get(&own_note(&window)?)
+            .ok_or_else(|| ApiError::new("notes_unknown", "This note no longer exists."))
+    })
+}
+
+/// Save what the calling window shows.
+#[tauri::command]
+pub async fn note_edit<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    content: Content,
+) -> Result<(), ApiError> {
+    guarded_async("note_edit", async {
+        if note_window::edit(&app, &own_note(&window)?, content) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            "notes_too_long",
+            "This note is gone or too long.",
+        ))
+    })
+    .await
+}
+
+/// Take the calling window off the desktop; the note stays in the list.
+#[tauri::command]
+pub async fn note_close<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("note_close", async {
+        let id = own_note(&window)?;
+        notes.close(&id);
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Move the calling window's note to the trash.
+#[tauri::command]
+pub async fn note_trash<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded_async("note_trash", async {
+        let id = own_note(&window)?;
+        notes.trash(&id, note_window::now());
+        note_window::hide(&app, &id);
+        Ok(())
+    })
+    .await
+}
+
+/// Open the settings of the calling window's note.
+#[tauri::command]
+pub async fn note_settings<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+) -> Result<(), ApiError> {
+    guarded_async("note_settings", async {
+        note_window::show_settings(&app, &own_note(&window)?);
+        Ok(())
+    })
+    .await
+}
+
+/// Change how the calling window's note looks.
+#[tauri::command]
+pub async fn note_style<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    style: Style,
+) -> Result<(), ApiError> {
+    guarded_async("note_style", async {
+        let id = own_note(&window)?;
+        if note_window::style(&app, &id, style, window.label()) {
+            return Ok(());
+        }
+        Err(ApiError::new("notes_style", "This look cannot be used."))
+    })
+    .await
+}
+
+/// The background picture of the calling window's note, WebP in base64.
+#[tauri::command(async)]
+pub fn note_image<R: tauri::Runtime>(
+    window: tauri::WebviewWindow<R>,
+    db: State<'_, Arc<Database>>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<Option<String>, ApiError> {
+    guarded("note_image", || Ok(notes.image(&db, &own_note(&window)?)?))
+}
+
+/// Set or remove the background picture of the calling window's note.
+#[tauri::command(async)]
+pub fn note_image_set<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    image: Option<String>,
+    db: State<'_, Arc<Database>>,
+    notes: State<'_, Arc<NotesService>>,
+) -> Result<(), ApiError> {
+    guarded("note_image_set", || {
+        let id = own_note(&window)?;
+        if !notes.set_image(&db, &id, image.as_deref(), note_window::now())? {
+            return Err(ApiError::new("notes_image", "This picture cannot be used."));
+        }
+        note_window::styled(&app, &id, window.label());
+        Ok(())
+    })
+}
+
+/// Resize the calling window's note, in unscaled pixels.
+#[tauri::command]
+pub async fn note_resize<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    width: u32,
+    height: u32,
+) -> Result<(), ApiError> {
+    guarded_async("note_resize", async {
+        note_window::resize(&app, &own_note(&window)?, width, height);
+        Ok(())
+    })
+    .await
+}
+
+/// Installed font families.
+#[tauri::command(async)]
+pub fn note_fonts() -> Result<Vec<String>, ApiError> {
+    guarded("note_fonts", || Ok(fonts::families()))
+}
+
+/// Whether the desktop's New menu offers a sticky note.
+#[tauri::command(async)]
+pub fn notes_menu_get() -> Result<bool, ApiError> {
+    guarded("notes_menu_get", || {
+        Ok(crate::new_menu::enabled(
+            &SystemRegistry,
+            &current_exe_text()?,
+        )?)
+    })
+}
+
+/// Add the sticky note to the desktop's New menu, or take it out.
+#[tauri::command(async)]
+pub fn notes_menu_set<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    enabled: bool,
+) -> Result<bool, ApiError> {
+    guarded("notes_menu_set", || {
+        let turkish = crate::tray::turkish(&app);
+        let on = crate::new_menu::set(&SystemRegistry, &current_exe_text()?, enabled, turkish)?;
+        crate::core::platform::explorer::file_types_changed();
+        Ok(on)
+    })
+}
+
+/// Apps a note can be tied to: those with a window, the last used first.
+#[tauri::command]
+pub fn note_apps() -> Result<Vec<String>, ApiError> {
+    guarded("note_apps", || {
+        Ok(crate::core::platform::foreground::open_apps())
     })
 }
 
@@ -4413,7 +4857,25 @@ pub fn wallpaper_save<R: Runtime>(
     })
 }
 
-/// Copy a local wallpaper package into the library.
+/// What a wallpaper import copies: a package folder, one video file, or a
+/// Wallpaper Engine project folder.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WallpaperSource {
+    Folder,
+    Video,
+    WallpaperEngine,
+}
+
+/// Progress of a running wallpaper import, sent as `wallpaper:import-progress`.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct WallpaperImportProgress {
+    pub copied: u64,
+    pub total: Option<u64>,
+}
+
+/// Copy a local wallpaper package, video or Wallpaper Engine project into the
+/// library, reporting progress while large files copy.
 ///
 /// # Errors
 /// Returns an error when validation, copying or saving fails.
@@ -4423,6 +4885,7 @@ pub async fn wallpaper_import<R: Runtime>(
     db: State<'_, Arc<Database>>,
     services: State<'_, Services>,
     source: PathBuf,
+    kind: Option<WallpaperSource>,
 ) -> Result<wallpaper::Configuration, ApiError> {
     guarded_async("wallpaper_import", async move {
         let data_dir = app
@@ -4432,7 +4895,29 @@ pub async fn wallpaper_import<R: Runtime>(
         let db = Arc::clone(db.inner());
         let quarantine = services.quarantine.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            wallpaper::import(&db, &quarantine, &data_dir, &source)
+            const STEP: u64 = 8 * 1024 * 1024;
+            let mut reported = 0;
+            let mut progress = |copied: u64, total: Option<u64>| {
+                if copied >= reported + STEP || Some(copied) == total {
+                    reported = copied;
+                    let _ = tauri::Emitter::emit(
+                        &app,
+                        "wallpaper:import-progress",
+                        WallpaperImportProgress { copied, total },
+                    );
+                }
+            };
+            match kind.unwrap_or(WallpaperSource::Folder) {
+                WallpaperSource::Folder => {
+                    wallpaper::import(&db, &quarantine, &data_dir, &source, &mut progress)
+                }
+                WallpaperSource::Video => {
+                    wallpaper::import_video(&db, &quarantine, &data_dir, &source, &mut progress)
+                }
+                WallpaperSource::WallpaperEngine => {
+                    wallpaper::workshop::import(&db, &quarantine, &data_dir, &source, &mut progress)
+                }
+            }
         })
         .await
         .map_err(|err| CoreError::Io(std::io::Error::other(err.to_string())))?
@@ -4441,10 +4926,69 @@ pub async fn wallpaper_import<R: Runtime>(
     .await
 }
 
+/// Wallpaper Engine projects found in this machine's Steam libraries.
+///
+/// # Errors
+/// Never fails today; folders that cannot be read are skipped.
+#[tauri::command(async)]
+pub fn wallpaper_workshop_list() -> Result<Vec<wallpaper::workshop::Project>, ApiError> {
+    guarded("wallpaper_workshop_list", || {
+        let projects = wallpaper::workshop::list();
+        Ok(projects)
+    })
+}
+
+/// A Wallpaper Engine project's preview image, or `None` when it has none.
+///
+/// # Errors
+/// Returns an error when the folder is not a readable project.
+#[tauri::command(async)]
+pub fn wallpaper_workshop_preview(path: PathBuf) -> Result<Option<Vec<u8>>, ApiError> {
+    guarded("wallpaper_workshop_preview", || {
+        Ok(wallpaper::workshop::preview(&path)?)
+    })
+}
+
+/// A listed package's `thumbnail.jpg` bytes, or `None` when it has none.
+///
+/// # Errors
+/// Returns an error for an unknown package or when settings cannot be read.
+#[tauri::command(async)]
+pub fn wallpaper_thumbnail<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    id: String,
+) -> Result<Option<Vec<u8>>, ApiError> {
+    guarded("wallpaper_thumbnail", || {
+        Ok(wallpaper::thumbnail(&app, &db, &id)?)
+    })
+}
+
 /// Remove a package from the list and use the pilot if it was selected.
 ///
 /// # Errors
 /// Returns an error for the built-in pilot or when saving fails.
+/// Change how a wallpaper package spans the monitors.
+///
+/// # Errors
+/// Returns an error for an unknown package or when saving fails.
+#[tauri::command(async)]
+pub fn wallpaper_set_layout<R: Runtime>(
+    app: AppHandle<R>,
+    db: State<'_, Arc<Database>>,
+    id: String,
+    layout: wallpaper::Layout,
+) -> Result<wallpaper::Configuration, ApiError> {
+    guarded("wallpaper_set_layout", || {
+        let config = wallpaper::set_layout(&db, &id, layout)?;
+        #[cfg(windows)]
+        wallpaper::desktop::Engine::refresh(&app);
+        #[cfg(not(windows))]
+        let _ = app;
+        Ok(config)
+    })
+}
+
 #[tauri::command(async)]
 pub fn wallpaper_unlist<R: Runtime>(
     app: AppHandle<R>,

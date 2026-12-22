@@ -250,7 +250,7 @@
       <ul class="flex flex-col gap-2">
         {#each report.rows as row (row.pid + ":" + row.start_time)}
           <li
-            class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-4 {row.can_close
+            class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-3/60 panel p-4 {row.can_close
               ? ''
               : 'opacity-80'}"
           >

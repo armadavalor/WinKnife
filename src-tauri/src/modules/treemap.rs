@@ -45,6 +45,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension};
@@ -55,7 +57,7 @@ use crate::core::db::{with_db, DbAccess};
 use crate::core::error::{CoreError, Result};
 use crate::core::module::{ModuleCapabilities, ModuleCategory, ModuleManifest, ToolModule};
 use crate::core::path_compare::CanonicalPath;
-use crate::core::scanner::{self, CancellationToken, WalkOptions};
+use crate::core::scanner::CancellationToken;
 use crate::core::types::{
     Action, Finding, FindingKind, Justification, ReasonKey, ReasonParam, Recommendation, RiskBucket,
 };
@@ -93,15 +95,44 @@ pub enum Category {
     Archive,
     /// Source code and text.
     Code,
-    /// Programs, libraries and installers.
-    App,
-    /// Documents and spreadsheets.
-    Document,
-    /// Everything else.
+    /// Windows, programs, drivers, page and hibernation files.
+    System,
+    /// Everything else, documents included.
     Other,
 }
 
+/// How many colour classes a file can have: every [`Category`] but `Directory`.
+pub const FILE_CATEGORIES: usize = 7;
+
+/// Bytes per file category below a folder, indexed by [`Category::index`].
+pub type CategoryBytes = [u64; FILE_CATEGORIES];
+
 impl Category {
+    /// The file categories, in [`Category::index`] order.
+    pub const FILES: [Self; FILE_CATEGORIES] = [
+        Self::Video,
+        Self::Image,
+        Self::Audio,
+        Self::Archive,
+        Self::Code,
+        Self::System,
+        Self::Other,
+    ];
+
+    /// Slot in a [`CategoryBytes`]. `Directory` has none and shares `Other`'s,
+    /// which no caller relies on: only files are ever counted.
+    pub fn index(self) -> usize {
+        match self {
+            Self::Video => 0,
+            Self::Image => 1,
+            Self::Audio => 2,
+            Self::Archive => 3,
+            Self::Code => 4,
+            Self::System => 5,
+            Self::Directory | Self::Other => 6,
+        }
+    }
+
     /// Classify by extension.
     pub fn of(path: &Path) -> Self {
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
@@ -124,12 +155,22 @@ impl Category {
             "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "java" | "c" | "h" | "cpp" | "hpp"
             | "cs" | "go" | "rb" | "php" | "swift" | "kt" | "sh" | "ps1" | "json" | "toml"
             | "yaml" | "yml" | "xml" | "html" | "css" | "sql" | "md" => Self::Code,
+            // `.sys` covers pagefile, hiberfil and swapfile, which are usually
+            // the biggest single rectangles on a system drive.
             "exe" | "dll" | "msi" | "sys" | "so" | "dylib" | "pdb" | "lib" | "obj" | "appx"
-            | "msix" | "bin" => Self::App,
-            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "odp"
-            | "txt" | "rtf" | "csv" | "epub" | "mobi" => Self::Document,
+            | "msix" | "bin" | "mui" | "cat" | "manifest" | "etl" | "evtx" | "drv" | "ocx"
+            | "efi" => Self::System,
             _ => Self::Other,
         }
+    }
+
+    /// The category holding the most bytes, or `None` when nothing was counted.
+    pub fn dominant(bytes: &CategoryBytes) -> Option<Self> {
+        let (slot, most) = bytes
+            .iter()
+            .enumerate()
+            .max_by_key(|(slot, value)| (**value, std::cmp::Reverse(*slot)))?;
+        (*most > 0).then(|| Self::FILES[slot])
     }
 }
 
@@ -161,9 +202,28 @@ pub struct DirAggregate {
     /// NTFS-compressed files beneath it, so the UI can note that the logical
     /// figure is larger than the space actually used.
     pub compressed_below: u64,
+    /// Bytes per file category beneath it, indexed by [`Category::index`].
+    /// All zero for a cache written before the categories were counted.
+    #[serde(default)]
+    pub category_bytes: CategoryBytes,
 }
 
 impl DirAggregate {
+    /// A readable directory with nothing counted yet.
+    fn empty(path: PathBuf) -> Self {
+        Self {
+            path,
+            total_bytes: 0,
+            own_bytes: 0,
+            file_count: 0,
+            dir_count: 0,
+            readable: true,
+            unreadable_below: 0,
+            compressed_below: 0,
+            category_bytes: [0; FILE_CATEGORIES],
+        }
+    }
+
     /// Whether `total_bytes` is the whole truth.
     ///
     /// A directory with unreadable descendants holds at least this much and
@@ -200,333 +260,275 @@ impl TreeScan {
 /// Progress while a drive is being walked.
 #[derive(Debug, Clone)]
 pub struct TreeProgress<'a> {
-    /// Entries seen so far.
+    /// Files and folders seen so far.
     pub entries: u64,
-    /// Where the walk is now.
+    /// Bytes counted so far.
+    pub bytes: u64,
+    /// A folder the walk is reading now.
     pub current_path: &'a Path,
+}
+
+/// Threads reading directories at once.
+///
+/// The walk waits on the disk and the filesystem, not the CPU, so more threads
+/// than cores keep more directory reads in flight. Measured on a 2.4 M-file,
+/// 429 k-folder system drive, release build, warm cache
+/// (`tests/treemap_perf.rs::real_drive_scan_time`): the one-thread shared walker
+/// took 178 s, this takes 19 s.
+const WALK_THREADS: usize = 16;
+
+/// How often the progress callback hears from a running walk.
+const PROGRESS_TICK: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// One directory as a walk thread finished it.
+struct Visited {
+    slot: usize,
+    parent: Option<usize>,
+    depth: u32,
+    aggregate: DirAggregate,
+}
+
+/// What the walk threads share.
+struct Walk<'a> {
+    cancel: &'a CancellationToken,
+    /// Next directory slot. A child's slot is taken while its parent is being
+    /// read, so every child's slot is larger than its parent's.
+    next_slot: AtomicUsize,
+    visited: Mutex<Vec<Visited>>,
+    links: Mutex<Vec<PathBuf>>,
+    unreadable: Mutex<Vec<PathBuf>>,
+    cancelled: AtomicBool,
+    entries: AtomicU64,
+    bytes: AtomicU64,
+    current: Mutex<PathBuf>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    // A panicking walk thread leaves plain data behind, still worth reading.
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Walk<'_> {
+    /// Read one directory, queue its subdirectories, and record its own files.
+    fn visit<'s>(
+        &'s self,
+        scope: &rayon::Scope<'s>,
+        dir: PathBuf,
+        slot: usize,
+        parent: Option<usize>,
+        depth: u32,
+    ) {
+        if self.cancel.is_cancelled() {
+            self.cancelled.store(true, Ordering::Relaxed);
+            return;
+        }
+        let mut aggregate = DirAggregate::empty(dir.clone());
+        let mut seen = 1u64;
+        match std::fs::read_dir(&dir) {
+            Ok(listing) => {
+                for entry in listing.flatten() {
+                    if self.cancel.is_cancelled() {
+                        self.cancelled.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    // Answered from the listing Windows already returned, and it
+                    // does not follow a reparse point (`core::scanner` header).
+                    let Ok(meta) = entry.metadata() else {
+                        // Named but not describable: a hole, never a silent zero.
+                        aggregate.unreadable_below += 1;
+                        locked(&self.unreadable).push(entry.path());
+                        continue;
+                    };
+                    // A reparse point is listed but never followed or counted:
+                    // its bytes live wherever its target lives, and following one
+                    // can loop back up the tree.
+                    if meta.file_type().is_symlink() {
+                        locked(&self.links).push(entry.path());
+                        continue;
+                    }
+                    if meta.is_dir() {
+                        let child = self.next_slot.fetch_add(1, Ordering::Relaxed);
+                        let path = entry.path();
+                        scope.spawn(move |scope| {
+                            self.visit(scope, path, child, Some(slot), depth + 1);
+                        });
+                        continue;
+                    }
+                    seen += 1;
+                    let size = meta.len();
+                    aggregate.own_bytes = aggregate.own_bytes.saturating_add(size);
+                    aggregate.file_count += 1;
+                    if is_compressed(&meta) {
+                        aggregate.compressed_below += 1;
+                    }
+                    let bucket = &mut aggregate.category_bytes[Category::of(&entry.path()).index()];
+                    *bucket = bucket.saturating_add(size);
+                }
+            }
+            Err(_) => {
+                // Permission denied, or gone since its parent listed it. Marked,
+                // so its size reads as a floor rather than a zero.
+                aggregate.readable = false;
+                locked(&self.unreadable).push(dir);
+            }
+        }
+        aggregate.total_bytes = aggregate.own_bytes;
+        self.entries.fetch_add(seen, Ordering::Relaxed);
+        self.bytes.fetch_add(aggregate.own_bytes, Ordering::Relaxed);
+        if let Ok(mut current) = self.current.try_lock() {
+            current.clone_from(&aggregate.path);
+        }
+        locked(&self.visited).push(Visited {
+            slot,
+            parent,
+            depth,
+            aggregate,
+        });
+    }
+}
+
+/// Whether the listing says this file is compressed or sparse.
+#[cfg(windows)]
+fn is_compressed(metadata: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_COMPRESSED: u32 = 0x0000_0800;
+    const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x0000_0200;
+    metadata.file_attributes() & (FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE) != 0
+}
+
+#[cfg(not(windows))]
+fn is_compressed(_metadata: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// Walk `root` and aggregate every directory's size bottom-up.
 ///
 /// Read-only. Never follows a reparse point and never descends outside `root`.
+/// Directories are read on [`WALK_THREADS`] threads at once; `progress` is
+/// called on the calling thread every [`PROGRESS_TICK`] and once at the end.
+///
+/// Sizes come from the directory listing, never a per-file stat: the listing's
+/// copy can lag a file written moments ago, which costs a rectangle a few
+/// pixels until the next scan and is what makes a whole drive affordable
+/// (`core::scanner`'s header has the measurement).
 pub fn scan(
     root: &Path,
     cancel: &CancellationToken,
     mut progress: Option<&mut dyn FnMut(&TreeProgress<'_>)>,
 ) -> TreeScan {
-    let mut arena = DirArena::new(root);
-    let mut links = Vec::new();
+    let mut tree = TreeScan {
+        root: root.to_path_buf(),
+        scanned_at: Utc::now(),
+        ..TreeScan::default()
+    };
+    if !root.exists() {
+        // Nothing to map is not an error; the tree is simply empty.
+        return tree;
+    }
 
-    let mut seen = 0u64;
-    let summary = scanner::walk_with(
-        root,
-        WalkOptions {
-            report_links: true,
-            // The treemap reads no clocks: every figure it shows is a size, and
-            // it accepts that the listing's copy of a size can lag. Skipping the
-            // authoritative stat is what makes a whole-drive walk affordable
-            // (see `core::scanner`'s header for the measurement).
-            accurate_timestamps: false,
-        },
+    let walk = Walk {
         cancel,
-        &mut |entry| {
-            seen += 1;
+        next_slot: AtomicUsize::new(1),
+        visited: Mutex::new(Vec::new()),
+        links: Mutex::new(Vec::new()),
+        unreadable: Mutex::new(Vec::new()),
+        cancelled: AtomicBool::new(cancel.is_cancelled()),
+        entries: AtomicU64::new(0),
+        bytes: AtomicU64::new(0),
+        current: Mutex::new(root.to_path_buf()),
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(WALK_THREADS)
+        .thread_name(|n| format!("treemap-walk-{n}"))
+        .build();
+
+    let mut last_reported = 0u64;
+    let mut report = |walk: &Walk<'_>, sink: &mut dyn FnMut(&TreeProgress<'_>)| {
+        let entries = walk.entries.load(Ordering::Relaxed);
+        if entries == last_reported {
+            return;
+        }
+        last_reported = entries;
+        let current = locked(&walk.current).clone();
+        sink(&TreeProgress {
+            entries,
+            bytes: walk.bytes.load(Ordering::Relaxed),
+            current_path: &current,
+        });
+    };
+
+    std::thread::scope(|threads| {
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let walk = &walk;
+        threads.spawn(move || {
+            match &pool {
+                Ok(pool) => pool.scope(|scope| walk.visit(scope, root.to_path_buf(), 0, None, 0)),
+                // No dedicated pool (out of threads): the shared one still walks.
+                Err(_) => rayon::scope(|scope| walk.visit(scope, root.to_path_buf(), 0, None, 0)),
+            }
+            drop(done_tx);
+        });
+        while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+            done_rx.recv_timeout(PROGRESS_TICK)
+        {
             if let Some(sink) = progress.as_deref_mut() {
-                sink(&TreeProgress {
-                    entries: seen,
-                    current_path: &entry.path,
-                });
-            }
-
-            // A reparse point is drawn but never counted: its target's bytes
-            // belong to wherever the target really lives, and adding them here
-            // would make one folder's contents appear on the map twice.
-            if entry.is_link {
-                links.push(entry.path.clone());
-                return;
-            }
-
-            if entry.is_dir {
-                arena.ensure(&entry.path);
-                return;
-            }
-
-            let Some(parent) = entry.path.parent() else {
-                return;
-            };
-            let slot = arena.ensure(parent);
-            let node = &mut arena.dirs[slot];
-            node.own_bytes = node.own_bytes.saturating_add(entry.size_bytes);
-            node.total_bytes = node.total_bytes.saturating_add(entry.size_bytes);
-            node.file_count += 1;
-            // From the directory listing the walk already read, never a second
-            // syscall: this is asked of every file on a drive.
-            if entry.compressed {
-                node.compressed_below += 1;
-            }
-        },
-    );
-
-    // A path the walk could not read is marked rather than silently sized at
-    // zero. `unreadable` usually names a directory that is already a node (its
-    // parent listed it) — a file whose metadata call failed, or a directory
-    // nothing listed, is instead counted as a hole in its nearest known
-    // ancestor.
-    for missing in &summary.unreadable {
-        match arena.find(missing) {
-            Some(slot) => arena.dirs[slot].readable = false,
-            None => {
-                if let Some(slot) = arena.nearest_ancestor(missing) {
-                    arena.dirs[slot].unreadable_below += 1;
-                }
+                report(walk, sink);
             }
         }
+    });
+    if let Some(sink) = progress {
+        report(&walk, sink);
     }
 
-    let DirArena {
-        mut dirs,
-        parents,
-        depths,
-        ..
-    } = arena;
+    let mut visited = walk
+        .visited
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Slot order is root first and every parent before its children, whatever
+    // order the threads finished in. Slots a cancelled walk never reached are
+    // left out, so their parent shows them unsized rather than empty.
+    visited.sort_unstable_by_key(|v| v.slot);
+    let mut index = vec![usize::MAX; walk.next_slot.load(Ordering::Relaxed)];
+    for (position, v) in visited.iter().enumerate() {
+        index[v.slot] = position;
+    }
+    let parents: Vec<Option<usize>> = visited
+        .iter()
+        .map(|v| v.parent.map(|p| index[p]))
+        .collect();
+    let depths: Vec<u32> = visited.iter().map(|v| v.depth).collect();
+    let mut dirs: Vec<DirAggregate> = visited.into_iter().map(|v| v.aggregate).collect();
     aggregate_bottom_up(&mut dirs, &parents, &depths);
 
-    TreeScan {
-        root: root.to_path_buf(),
-        dirs,
-        links,
-        unreadable: summary.unreadable,
-        cancelled: summary.cancelled,
-        scanned_at: Utc::now(),
-    }
+    let mut links = walk
+        .links
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut unreadable = walk
+        .unreadable
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    links.sort();
+    unreadable.sort();
+
+    tree.dirs = dirs;
+    tree.links = links;
+    tree.unreadable = unreadable;
+    tree.cancelled = walk.cancelled.load(Ordering::Relaxed) || cancel.is_cancelled();
+    tree.scanned_at = Utc::now();
+    tree
 }
 
 /// The comparison key for a whole directory path.
 ///
-/// Used by the two oracles, which look one arbitrary path up at a time. The
-/// *scan* does not use it — see [`DirArena`] for why keying an arena on whole
-/// paths is quadratic.
+/// Used by the oracles and the cache, which look one arbitrary path up at a
+/// time.
 fn key_of(path: &Path) -> String {
     // `lexical` rather than `resolved`: resolving would be a syscall per lookup.
     // The walk hands back paths it built itself by joining onto one root, so
     // they are already one consistent spelling; the canonicalisation that
     // matters (case, separators, trailing dots) is what `lexical` does.
     CanonicalPath::lexical(path).key()
-}
-
-/// The directories a scan has found, and the index that finds them again.
-///
-/// # Why it is keyed the way it is
-///
-/// The index used to be `full canonical path string -> slot`, which is O(depth)
-/// to build *and* O(depth) to hash, for every directory — so indexing a tree
-/// cost O(depth²). Worse, a miss then asked `same_path` and `is_inside`, each of
-/// which canonicalises through the filesystem. Measured on a 3 000-deep tree:
-/// the walk took 5.34 s and `treemap::scan` around it took **75.3 s**
-/// (security review M21).
-///
-/// So a directory is keyed on **(its parent's slot, one normalised name)**. The
-/// parent is nearly always the node resolved a moment ago — the walk is
-/// depth-first and sorted, so entries arrive either as a run of siblings or as a
-/// descent — and the two-entry memo below turns that into one hash lookup of one
-/// short string. Nothing is canonicalised through the filesystem at all: a path
-/// the walk produced was built by joining onto `root`, so `strip_prefix` is
-/// exact rather than a comparison, and the case/trailing-dot folding that the
-/// standing rule about two spellings of one directory asks for is exactly what
-/// [`crate::core::path_compare::normalise_component`] does.
-#[derive(Debug)]
-struct DirArena {
-    root: PathBuf,
-    dirs: Vec<DirAggregate>,
-    parents: Vec<Option<usize>>,
-    depths: Vec<u32>,
-    /// `(parent slot, normalised name) -> slot`.
-    children: HashMap<(usize, String), usize>,
-    /// The root's slot, created on first use so a walk that saw nothing still
-    /// produces an empty tree rather than a zeroed one.
-    root_slot: Option<usize>,
-    /// Directories with no parent inside the tree, other than the root. Keyed on
-    /// the whole path because there is nothing to hang them off; there is
-    /// normally none of these at all.
-    detached: HashMap<String, usize>,
-    /// The last few directories resolved, newest first.
-    ///
-    /// A ring rather than a single entry because a sorted listing interleaves
-    /// files and subdirectories: `a.txt`, `bin/`, `c.txt` asks for *this*
-    /// directory, then for `bin`, then for this directory again. One slot would
-    /// miss on every such alternation and fall back to descending from the root,
-    /// which is the O(depth) path this whole structure exists to avoid.
-    recent: Vec<(PathBuf, usize)>,
-}
-
-/// How many resolved directories [`DirArena`] remembers. Four covers a listing
-/// that alternates between files and subdirectories at any depth; the lookup is
-/// a handful of path comparisons, which allocate nothing.
-const RECENT_SLOTS: usize = 4;
-
-impl DirArena {
-    fn new(root: &Path) -> Self {
-        Self {
-            root: root.to_path_buf(),
-            dirs: Vec::new(),
-            parents: Vec::new(),
-            depths: Vec::new(),
-            children: HashMap::new(),
-            root_slot: None,
-            detached: HashMap::new(),
-            recent: Vec::with_capacity(RECENT_SLOTS),
-        }
-    }
-
-    /// Find or create the node for `path`, wiring it to its parent.
-    fn ensure(&mut self, path: &Path) -> usize {
-        if let Some(slot) = self.recent_slot_of(path) {
-            return slot;
-        }
-        let slot = self.resolve(path);
-        self.remember(path, slot);
-        slot
-    }
-
-    fn resolve(&mut self, path: &Path) -> usize {
-        let Ok(relative) = path.strip_prefix(&self.root) else {
-            // Not under the root at all. The walk never produces one of these —
-            // it refuses to leave the tree — so this is a caller doing something
-            // unusual, and it gets its own parentless node rather than a guess
-            // about where it belongs.
-            return self.detached_slot(path);
-        };
-        if relative.as_os_str().is_empty() {
-            return self.root_slot();
-        }
-
-        // The common case by an enormous margin: the parent was resolved a
-        // moment ago, so this is one hash lookup on one short name.
-        if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-            if let Some(parent_slot) = self.recent_slot_of(parent) {
-                return self.child(parent_slot, parent, name);
-            }
-        }
-
-        // Otherwise walk down from the root, creating whatever is missing. This
-        // also fills in a directory the walk never listed directly.
-        let mut slot = self.root_slot();
-        let mut here = self.root.clone();
-        for part in relative.components() {
-            let std::path::Component::Normal(name) = part else {
-                // `.`, `..` or a prefix cannot appear in a path the walk built
-                // by joining onto the root, and descending through one would be
-                // guessing about where it lands.
-                return self.detached_slot(path);
-            };
-            let parent = std::mem::take(&mut here);
-            slot = self.child(slot, &parent, name);
-            here = parent.join(name);
-            // Each level of the descent, against *its own* slot. Remembering the
-            // parent path against the child's slot instead made `SUB` a child of
-            // `Sub` rather than the same node.
-            self.remember(&here, slot);
-        }
-        slot
-    }
-
-    /// The slot for `name` under `parent_slot`, created if this is the first
-    /// time it has been seen. `parent_path` is only used to build the child's
-    /// own path when one is created.
-    fn child(&mut self, parent_slot: usize, parent_path: &Path, name: &std::ffi::OsStr) -> usize {
-        let key = (parent_slot, crate::core::path_compare::normalise_component(name));
-        if let Some(slot) = self.children.get(&key).copied() {
-            return slot;
-        }
-        let slot = self.push(parent_path.join(name), Some(parent_slot));
-        self.children.insert(key, slot);
-        slot
-    }
-
-    /// The slot of `path`, if the ring already knows it. A hit moves the entry
-    /// to the front, so a directory being read stays hot however deep it is.
-    fn recent_slot_of(&mut self, path: &Path) -> Option<usize> {
-        let found = self.recent.iter().position(|(known, _)| known == path)?;
-        let entry = self.recent.remove(found);
-        let slot = entry.1;
-        self.recent.insert(0, entry);
-        Some(slot)
-    }
-
-    fn remember(&mut self, path: &Path, slot: usize) {
-        if self.recent.iter().any(|(known, _)| known == path) {
-            return;
-        }
-        if self.recent.len() == RECENT_SLOTS {
-            self.recent.pop();
-        }
-        self.recent.insert(0, (path.to_path_buf(), slot));
-    }
-
-    fn root_slot(&mut self) -> usize {
-        match self.root_slot {
-            Some(slot) => slot,
-            None => {
-                let slot = self.push(self.root.clone(), None);
-                self.root_slot = Some(slot);
-                slot
-            }
-        }
-    }
-
-    fn detached_slot(&mut self, path: &Path) -> usize {
-        let key = key_of(path);
-        if let Some(slot) = self.detached.get(&key) {
-            return *slot;
-        }
-        let slot = self.push(path.to_path_buf(), None);
-        self.detached.insert(key, slot);
-        slot
-    }
-
-    fn push(&mut self, path: PathBuf, parent: Option<usize>) -> usize {
-        let slot = self.dirs.len();
-        self.dirs.push(DirAggregate {
-            path,
-            total_bytes: 0,
-            own_bytes: 0,
-            file_count: 0,
-            dir_count: 0,
-            readable: true,
-            unreadable_below: 0,
-            compressed_below: 0,
-        });
-        let depth = parent.map_or(0, |p| self.depths[p] + 1);
-        self.depths.push(depth);
-        self.parents.push(parent);
-        slot
-    }
-
-    /// The slot for `path`, without creating one.
-    fn find(&self, path: &Path) -> Option<usize> {
-        let relative = path.strip_prefix(&self.root).ok()?;
-        let mut slot = self.root_slot?;
-        for part in relative.components() {
-            let std::path::Component::Normal(name) = part else {
-                return None;
-            };
-            let key = crate::core::path_compare::normalise_component(name);
-            slot = *self.children.get(&(slot, key))?;
-        }
-        Some(slot)
-    }
-
-    /// The deepest known directory that contains `path`.
-    fn nearest_ancestor(&self, path: &Path) -> Option<usize> {
-        let mut current = path.parent();
-        while let Some(dir) = current {
-            if let Some(slot) = self.find(dir) {
-                return Some(slot);
-            }
-            current = dir.parent();
-        }
-        None
-    }
 }
 
 /// Roll every directory's numbers into its parent, deepest first.
@@ -542,7 +544,7 @@ fn aggregate_bottom_up(dirs: &mut [DirAggregate], parents: &[Option<usize>], dep
 
     for slot in order {
         let Some(parent) = parents[slot] else { continue };
-        let (total, files, dirs_below, unreadable, compressed, readable) = {
+        let (total, files, dirs_below, unreadable, compressed, readable, categories) = {
             let node = &dirs[slot];
             (
                 node.total_bytes,
@@ -551,9 +553,13 @@ fn aggregate_bottom_up(dirs: &mut [DirAggregate], parents: &[Option<usize>], dep
                 node.unreadable_below,
                 node.compressed_below,
                 node.readable,
+                node.category_bytes,
             )
         };
         let up = &mut dirs[parent];
+        for (sum, add) in up.category_bytes.iter_mut().zip(categories) {
+            *sum = sum.saturating_add(add);
+        }
         up.total_bytes = up.total_bytes.saturating_add(total);
         up.file_count += files;
         up.dir_count += dirs_below + 1;
@@ -593,6 +599,38 @@ pub struct TreeChild {
     /// tag carries to `treemap_propose` (K-028). `None` for anything else.
     #[serde(default)]
     pub modified: Option<DateTime<Utc>>,
+    /// Files it stands for: everything below a folder, `1` for a file.
+    #[serde(default)]
+    pub file_count: u64,
+    /// A folder's biggest category by bytes, for its colour; `None` for files,
+    /// links, and folders the cache has no breakdown for.
+    #[serde(default)]
+    pub dominant: Option<Category>,
+}
+
+/// Bytes of one category below a folder, for the legend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategorySize {
+    /// Which category.
+    pub category: Category,
+    /// How many bytes of it.
+    pub bytes: u64,
+}
+
+/// A breakdown as legend rows: non-empty categories, largest first.
+pub fn category_sizes(bytes: &CategoryBytes) -> Vec<CategorySize> {
+    let mut rows: Vec<CategorySize> = Category::FILES
+        .iter()
+        .zip(bytes)
+        .filter(|(_, bytes)| **bytes > 0)
+        .map(|(category, bytes)| CategorySize {
+            category: *category,
+            bytes: *bytes,
+        })
+        .collect();
+    rows.sort_by_key(|row| std::cmp::Reverse(row.bytes));
+    rows
 }
 
 /// What `children` hands the UI for one directory.
@@ -616,6 +654,10 @@ pub struct TreeLevel {
     /// Compressed or sparse files below this one; their logical size is larger
     /// than the space they occupy.
     pub compressed_below: u64,
+    /// Files below this one, at every depth.
+    pub file_count: u64,
+    /// Bytes per category below this one, largest first.
+    pub category_bytes: Vec<CategorySize>,
     /// Breadcrumb from the scan root down to here, root first.
     pub breadcrumb: Vec<PathBuf>,
 }
@@ -697,6 +739,8 @@ pub fn children(path: &Path, root: &Path, oracle: &dyn SizeOracle) -> Result<Tre
                         category: Category::Other,
                         item_count: 1,
                         modified: None,
+                        file_count: 0,
+                        dominant: None,
                     });
                 } else if meta.is_dir() {
                     let aggregate = oracle.aggregate(&child);
@@ -710,6 +754,10 @@ pub fn children(path: &Path, root: &Path, oracle: &dyn SizeOracle) -> Result<Tre
                         category: Category::Directory,
                         item_count: 1,
                         modified: None,
+                        file_count: aggregate.as_ref().map_or(0, |a| a.file_count),
+                        dominant: aggregate
+                            .as_ref()
+                            .and_then(|a| Category::dominant(&a.category_bytes)),
                     });
                 } else {
                     let category = Category::of(&child);
@@ -723,6 +771,8 @@ pub fn children(path: &Path, root: &Path, oracle: &dyn SizeOracle) -> Result<Tre
                         category,
                         item_count: 1,
                         modified: meta.modified().ok().map(DateTime::<Utc>::from),
+                        file_count: 1,
+                        dominant: None,
                     });
                 }
             }
@@ -764,9 +814,12 @@ pub fn children(path: &Path, root: &Path, oracle: &dyn SizeOracle) -> Result<Tre
             category: Category::Other,
             item_count: folded,
             modified: None,
+            file_count: tail.iter().map(|row| row.file_count).sum(),
+            dominant: None,
         });
     }
 
+    let listed_files: u64 = rows.iter().map(|row| row.file_count).sum();
     Ok(TreeLevel {
         path: path.to_path_buf(),
         total_bytes: here.as_ref().map_or_else(
@@ -779,6 +832,12 @@ pub fn children(path: &Path, root: &Path, oracle: &dyn SizeOracle) -> Result<Tre
         folded,
         unreadable_below: here.as_ref().map_or(0, |a| a.unreadable_below),
         compressed_below: here.as_ref().map_or(0, |a| a.compressed_below),
+        file_count: here
+            .as_ref()
+            .map_or(listed_files, |a| a.file_count),
+        category_bytes: here
+            .as_ref()
+            .map_or_else(Vec::new, |a| category_sizes(&a.category_bytes)),
         breadcrumb: breadcrumb(path, root),
     })
 }
@@ -857,8 +916,8 @@ pub fn save_cache(conn: &Connection, scan: &TreeScan) -> Result<()> {
     let mut insert = conn.prepare(
         "INSERT INTO treemap_dir
             (drive, path, total_bytes, own_bytes, file_count, dir_count,
-             readable, unreadable_below, compressed_below)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             readable, unreadable_below, compressed_below, category_bytes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?;
     for dir in &scan.dirs {
         insert.execute(rusqlite::params![
@@ -871,11 +930,38 @@ pub fn save_cache(conn: &Connection, scan: &TreeScan) -> Result<()> {
             i64::from(dir.readable),
             dir.unreadable_below as i64,
             dir.compressed_below as i64,
+            encode_categories(&dir.category_bytes),
         ])?;
     }
     drop(insert);
     tx.commit()?;
     Ok(())
+}
+
+/// A breakdown as the cache stores it: comma-separated, in index order.
+fn encode_categories(bytes: &CategoryBytes) -> String {
+    bytes
+        .iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The stored breakdown; anything malformed (a row written before categories
+/// were counted is the empty string) reads as "no breakdown", never a guess.
+fn decode_categories(text: &str) -> CategoryBytes {
+    let mut out = [0; FILE_CATEGORIES];
+    let parts: Vec<&str> = text.split(',').collect();
+    if parts.len() != FILE_CATEGORIES {
+        return out;
+    }
+    for (slot, part) in out.iter_mut().zip(parts) {
+        match part.parse() {
+            Ok(value) => *slot = value,
+            Err(_) => return [0; FILE_CATEGORIES],
+        }
+    }
+    out
 }
 
 /// The cached header for a root, when there is one.
@@ -944,7 +1030,7 @@ impl SizeOracle for CacheOracle<'_> {
         with_db(self.db, |conn| {
             Ok(conn.query_row(
                 "SELECT total_bytes, own_bytes, file_count, dir_count, readable,
-                        unreadable_below, compressed_below
+                        unreadable_below, compressed_below, category_bytes
                  FROM treemap_dir WHERE drive = ?1 AND path = ?2",
                 rusqlite::params![&self.drive, key_of(path)],
                 |row| {
@@ -957,6 +1043,7 @@ impl SizeOracle for CacheOracle<'_> {
                         readable: row.get::<_, i64>(4)? != 0,
                         unreadable_below: row.get::<_, i64>(5)?.max(0) as u64,
                         compressed_below: row.get::<_, i64>(6)?.max(0) as u64,
+                        category_bytes: decode_categories(&row.get::<_, String>(7)?),
                     })
                 },
             )
@@ -1317,46 +1404,95 @@ mod tests {
         assert_eq!(aggregate_of(&scan, &deep).own_bytes, 700);
     }
 
-    /// Two spellings of one directory must still fold into one node — that is
-    /// what the whole-path canonical key was there for, and the component key
-    /// has to keep it.
+    /// A junction that points back up at the root is a loop for any walk
+    /// that follows links. This one must not: it ends, lists the junction once
+    /// and counts every byte exactly once.
+    #[cfg(windows)]
     #[test]
-    fn two_spellings_of_one_directory_are_one_node() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        fs::create_dir_all(dir.path().join("Sub")).expect("dirs");
+    fn a_junction_loop_back_to_the_root_ends_and_counts_once() {
+        let dir = fixture();
+        let door = dir.path().join("sub").join("deeper").join("back-to-root");
+        assert!(
+            crate::core::test_support::make_junction(&door, dir.path()),
+            "`mklink /J` needs no privilege, so a failure here is a real one"
+        );
 
-        let mut arena = DirArena::new(dir.path());
-        let first = arena.ensure(&dir.path().join("Sub"));
-        let second = arena.ensure(&dir.path().join("SUB"));
-        let third = arena.ensure(&dir.path().join("sub."));
+        let scan = scan_at(dir.path());
+        let root = scan.root_total().expect("root");
 
-        assert_eq!(first, second, "case must not split a directory in two");
-        assert_eq!(first, third, "nor must a trailing dot Win32 discards");
-        assert_eq!(arena.dirs.len(), 2, "the root and one subdirectory");
+        assert_eq!(root.total_bytes, 3_500);
+        assert_eq!(root.file_count, 3);
+        assert_eq!(scan.links, vec![door]);
+        assert_eq!(scan.dirs.len(), 4, "root, sub, sub/deeper, empty");
     }
 
     #[test]
-    fn the_arena_finds_an_ancestor_for_a_path_it_has_never_seen() {
+    fn categories_are_summed_up_the_tree_and_name_the_dominant_one() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let mut arena = DirArena::new(dir.path());
-        let sub = arena.ensure(&dir.path().join("sub"));
+        fs::create_dir_all(dir.path().join("films/raw")).expect("dirs");
+        fs::write(dir.path().join("films/raw/a.mkv"), vec![0; 900]).expect("write");
+        fs::write(dir.path().join("films/poster.jpg"), vec![0; 50]).expect("write");
+        fs::write(dir.path().join("setup.exe"), vec![0; 200]).expect("write");
 
-        let buried = dir.path().join("sub").join("gone").join("deeper.txt");
-        assert_eq!(arena.find(&buried), None);
-        assert_eq!(arena.nearest_ancestor(&buried), Some(sub));
+        let scan = scan_at(dir.path());
+        let root = scan.root_total().expect("root");
+        assert_eq!(root.category_bytes[Category::Video.index()], 900);
+        assert_eq!(root.category_bytes[Category::Image.index()], 50);
+        assert_eq!(root.category_bytes[Category::System.index()], 200);
+        assert_eq!(root.category_bytes.iter().sum::<u64>(), root.total_bytes);
+        assert_eq!(Category::dominant(&root.category_bytes), Some(Category::Video));
+
+        let level = children(dir.path(), dir.path(), &MemoryOracle::new(&scan)).expect("level");
+        let films = level
+            .children
+            .iter()
+            .find(|c| c.name == "films")
+            .expect("films");
+        assert_eq!(films.dominant, Some(Category::Video));
+        assert_eq!(films.file_count, 2);
+        assert_eq!(level.file_count, 3);
+        assert_eq!(
+            level.category_bytes.first().map(|row| row.category),
+            Some(Category::Video),
+            "the legend is largest first"
+        );
     }
 
     #[test]
-    fn a_path_outside_the_root_gets_its_own_parentless_node() {
+    fn nothing_counted_has_no_dominant_category() {
+        assert_eq!(Category::dominant(&[0; FILE_CATEGORIES]), None);
+    }
+
+    #[test]
+    fn a_wide_tree_is_walked_in_full_on_many_threads() {
+        // More directories than walk threads, several levels deep, so the
+        // parallel walk has to hand work between threads and still add up.
         let dir = tempfile::tempdir().expect("tempdir");
-        let root = dir.path().join("mapped");
-        let mut arena = DirArena::new(&root);
+        for a in 0..12 {
+            for b in 0..6 {
+                let leaf = dir.path().join(format!("a{a}/b{b}/c"));
+                fs::create_dir_all(&leaf).expect("dirs");
+                fs::write(leaf.join("f.bin"), vec![0; 10]).expect("write");
+            }
+        }
+        let scan = scan_at(dir.path());
+        let root = scan.root_total().expect("root");
+        assert_eq!(root.total_bytes, 12 * 6 * 10);
+        assert_eq!(root.total_bytes, du(dir.path()));
+        assert_eq!(root.file_count, 72);
+        assert_eq!(root.dir_count, 12 + 72 + 72);
+        assert_eq!(scan.dirs.len(), 1 + 12 + 72 + 72);
+        assert!(!scan.cancelled);
+    }
 
-        let outside = arena.ensure(&dir.path().join("elsewhere"));
-        let again = arena.ensure(&dir.path().join("ELSEWHERE"));
-
-        assert_eq!(outside, again, "still one node per place");
-        assert_eq!(arena.parents[outside], None);
+    #[test]
+    fn the_cache_keeps_the_category_breakdown() {
+        let mut bytes = [0; FILE_CATEGORIES];
+        bytes[Category::Audio.index()] = 7;
+        bytes[Category::Other.index()] = u64::MAX;
+        assert_eq!(decode_categories(&encode_categories(&bytes)), bytes);
+        assert_eq!(decode_categories(""), [0; FILE_CATEGORIES]);
+        assert_eq!(decode_categories("1,2,x,4,5,6,7"), [0; FILE_CATEGORIES]);
     }
 
     /// **The `du`-style oracle module spec 04's acceptance list asks for.**
@@ -1569,8 +1705,9 @@ mod tests {
         assert_eq!(Category::of(Path::new("a.flac")), Category::Audio);
         assert_eq!(Category::of(Path::new("a.7z")), Category::Archive);
         assert_eq!(Category::of(Path::new("a.rs")), Category::Code);
-        assert_eq!(Category::of(Path::new("a.dll")), Category::App);
-        assert_eq!(Category::of(Path::new("a.pdf")), Category::Document);
+        assert_eq!(Category::of(Path::new("a.dll")), Category::System);
+        assert_eq!(Category::of(Path::new("pagefile.sys")), Category::System);
+        assert_eq!(Category::of(Path::new("a.pdf")), Category::Other);
         assert_eq!(Category::of(Path::new("a.qqq")), Category::Other);
         assert_eq!(Category::of(Path::new("noextension")), Category::Other);
     }

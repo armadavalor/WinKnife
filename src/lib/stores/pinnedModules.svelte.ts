@@ -1,5 +1,5 @@
 /** Which tools the dashboard shows as tiles. Stored locally, like hiddenModules. */
-import { parsePinnedModules, togglePinned } from "$lib/pinnedModules";
+import { movePinnedTo, parsePinnedModules, togglePinned } from "$lib/pinnedModules";
 
 const STORAGE_KEY = "winknife.pinnedModules";
 
@@ -16,7 +16,16 @@ class PinnedModulesStore {
   }
 
   toggle(id: string): void {
-    this.ids = togglePinned(this.ids, id);
+    this.save(togglePinned(this.ids, id));
+  }
+
+  /** Move a pin to where `target` is now. */
+  moveTo(id: string, target: string): void {
+    this.save(movePinnedTo(this.ids, id, target));
+  }
+
+  private save(ids: string[]): void {
+    this.ids = ids;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.ids));
     } catch {

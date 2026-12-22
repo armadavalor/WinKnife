@@ -110,8 +110,38 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             args: json!({ "source": &root }),
         },
         Probe {
+            command: "wallpaper_set_layout",
+            args: json!({ "id": "probe-missing-package", "layout": "per-monitor" }),
+        },
+        Probe {
+            command: "close_behavior_get",
+            args: json!({}),
+        },
+        Probe {
+            command: "close_behavior_set",
+            args: json!({ "behavior": "ask" }),
+        },
+        // "ask" is refused before anything runs; "quit" would end the test process.
+        Probe {
+            command: "window_close_choice",
+            args: json!({ "choice": "ask", "remember": false }),
+        },
+        Probe {
+            command: "wallpaper_thumbnail",
+            args: json!({ "id": "pilot" }),
+        },
+        Probe {
             command: "wallpaper_unlist",
             args: json!({ "id": "pilot" }),
+        },
+        // Read-only: lists Steam's Wallpaper Engine folders, writes nothing.
+        Probe {
+            command: "wallpaper_workshop_list",
+            args: json!({}),
+        },
+        Probe {
+            command: "wallpaper_workshop_preview",
+            args: json!({ "path": &root }),
         },
         Probe {
             command: "dashboard_summary",
@@ -455,6 +485,106 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
             command: "monitor_brightness_tray_locale",
             args: json!({ "locale": "en" }),
         },
+        Probe {
+            command: "displays_view",
+            args: json!({}),
+        },
+        // Refused: real display changes are disarmed in tests.
+        Probe {
+            command: "displays_change",
+            args: json!({ "change": { "kind": "topology", "topology": "extend" } }),
+        },
+        Probe {
+            command: "displays_preset_save",
+            args: json!({ "name": "" }),
+        },
+        Probe {
+            command: "displays_preset_delete",
+            args: json!({ "id": "probe-missing-preset" }),
+        },
+        // Refused: this build must never open a Windows panel.
+        Probe {
+            command: "displays_cast",
+            args: json!({}),
+        },
+        Probe {
+            command: "notes_list",
+            args: json!({}),
+        },
+        Probe {
+            command: "notes_open",
+            args: json!({ "id": "probe-missing-note" }),
+        },
+        Probe {
+            command: "notes_trash",
+            args: json!({ "id": "probe-missing-note" }),
+        },
+        Probe {
+            command: "notes_restore",
+            args: json!({ "id": "probe-missing-note" }),
+        },
+        Probe {
+            command: "notes_delete",
+            args: json!({ "id": "probe-missing-note" }),
+        },
+        Probe {
+            command: "note_new",
+            args: json!({}),
+        },
+        // Refused: the main window is not a note.
+        Probe {
+            command: "note_get",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_edit",
+            args: json!({ "content": { "text": "probe", "paper": "sage" } }),
+        },
+        Probe {
+            command: "note_close",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_trash",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_apps",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_settings",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_style",
+            args: json!({ "style": { "font": "Tahoma" } }),
+        },
+        Probe {
+            command: "note_image",
+            args: json!({}),
+        },
+        Probe {
+            command: "note_image_set",
+            args: json!({ "image": null }),
+        },
+        Probe {
+            command: "note_resize",
+            args: json!({ "width": 300, "height": 300 }),
+        },
+        Probe {
+            command: "note_fonts",
+            args: json!({}),
+        },
+        Probe {
+            command: "notes_menu_get",
+            args: json!({}),
+        },
+        // Turning it off when it was never on writes nothing.
+        Probe {
+            command: "notes_menu_set",
+            args: json!({ "enabled": false }),
+        },
         // Read-only: the backend answers with no adapters while disarmed.
         Probe {
             command: "dns_state",
@@ -530,6 +660,15 @@ fn probes(sandbox: &Path) -> Vec<Probe> {
         Probe {
             command: "keep_awake_stop",
             args: json!({}),
+        },
+        Probe {
+            command: "autostart_get",
+            args: json!({}),
+        },
+        // Turning it off when it was never on reads the key and writes nothing.
+        Probe {
+            command: "autostart_set",
+            args: json!({ "enabled": false }),
         },
         Probe {
             command: "taskbar_style_get",

@@ -14,23 +14,25 @@
     const id = params.get("package");
     if (!id || !/^[a-z0-9-]+$/.test(id)) return;
     const rects = JSON.parse(params.get("monitors") || "[]");
-    let paused = false;
+    // One flag per monitor: a display hidden behind a maximized window rests
+    // while the others keep playing.
+    let paused = rects.map(() => false);
 
-    function send(frame) {
+    function send(frame, index) {
       try {
         const target = frame.contentWindow;
-        const event = paused ? "winknife:pause" : "winknife:resume";
+        const event = paused[index] ? "winknife:pause" : "winknife:resume";
         target.dispatchEvent(new target.Event(event));
       } catch {
         // A frame can briefly have a different origin while navigating.
       }
     }
 
-    const monitors = rects.map(rect => {
+    const monitors = rects.map((rect, index) => {
       const frame = document.createElement("iframe");
       frame.title = "Wallpaper";
       frame.src = "/packs/" + id + "/index.html?fps=" + encodeURIComponent(params.get("fps") || "30");
-      frame.addEventListener("load", () => send(frame));
+      frame.addEventListener("load", () => send(frame, index));
       document.body.append(frame);
       return { rect, frame };
     });
@@ -54,9 +56,13 @@
     }
 
     for (const action of ["pause", "resume"]) {
-      window.addEventListener("winknife:" + action, () => {
-        paused = action === "pause";
-        monitors.forEach(({ frame }) => send(frame));
+      window.addEventListener("winknife:" + action, event => {
+        const next = rects.map((_, index) => event.detail?.[index] ?? action === "pause");
+        monitors.forEach(({ frame }, index) => {
+          if (next[index] === paused[index]) return;
+          paused[index] = next[index];
+          send(frame, index);
+        });
       });
     }
     window.addEventListener("resize", position);

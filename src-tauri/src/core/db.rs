@@ -15,6 +15,9 @@ use crate::core::error::{CoreError, Result};
 /// Database file name inside the application data directory.
 pub const DB_FILE_NAME: &str = "winknife.sqlite3";
 
+/// Largest write-ahead log kept on disk between checkpoints.
+const WAL_KEEP_BYTES: i64 = 8 * 1024 * 1024;
+
 /// One numbered migration.
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
@@ -52,6 +55,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 5,
         name: "tweak_undo",
         sql: include_str!("../../migrations/005_tweak_undo.sql"),
+    },
+    Migration {
+        version: 6,
+        name: "treemap_categories",
+        sql: include_str!("../../migrations/006_treemap_categories.sql"),
     },
 ];
 
@@ -99,6 +107,9 @@ pub fn prepare(conn: &mut Connection) -> Result<()> {
     // WAL survives an abrupt shutdown better, which matters for a ledger.
     let _journal_mode: String =
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
+    // One large transaction (a disk map) otherwise leaves its log at full size
+    // forever; sqlite truncates it to this after a checkpoint.
+    conn.pragma_update_and_check(None, "journal_size_limit", WAL_KEEP_BYTES, |_| Ok(()))?;
     run_migrations(conn)?;
     Ok(())
 }

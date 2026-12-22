@@ -146,7 +146,7 @@
           <ul class="flex flex-col gap-2">
             {#each rows as entry (entry.id)}
               {@const signer = signers[entry.id]}
-              <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-4">
+              <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-3/60 panel p-4">
                 <div class="min-w-0 flex-1">
                   <p class="flex flex-wrap items-center gap-2">
                     <span class="font-medium">{entry.name}</span>

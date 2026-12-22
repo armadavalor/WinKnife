@@ -15,6 +15,9 @@
   import { onMount } from "svelte";
 
   import PageHeader from "$lib/components/PageHeader.svelte";
+  import TitleInfo from "$lib/components/TitleInfo.svelte";
+  import StartWithWindows from "$lib/components/StartWithWindows.svelte";
+  import CloseBehaviorSetting from "$lib/components/CloseBehaviorSetting.svelte";
   import {
     execute,
     getSettings,
@@ -207,9 +210,13 @@
 <div class="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
   <PageHeader title={t("settings.title")} info={t("settings.subtitle")} />
 
-  <section class="rounded-xl border border-surface-2 bg-surface-1 p-6">
-    <h2 class="text-sm font-medium">{t("settings.appearanceTitle")}</h2>
-    <p class="mt-1 text-xs text-ink-muted">{t("settings.appearanceSubtitle")}</p>
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
+    <StartWithWindows />
+    <CloseBehaviorSetting />
+  </section>
+
+  <section class="rounded-xl border border-surface-3/60 panel p-6">
+    <TitleInfo tag="h2" title={t("settings.appearanceTitle")} info={t("settings.appearanceSubtitle")} />
 
     <div
       class="mt-4 grid gap-3 sm:grid-cols-3"
@@ -234,28 +241,20 @@
             style="background: linear-gradient(135deg, {page} 0 50%, {card} 50% 75%, {accent} 75%)"
             aria-hidden="true"
           ></span>
-          <span class="min-w-0">
-            <span class="block text-sm text-ink">
-              {t(`settings.theme.${id}` as TranslationKey)}
-            </span>
-            <span class="block text-xs text-ink-faint">
-              {t(`settings.themeHint.${id}` as TranslationKey)}
-            </span>
+          <span class="min-w-0 text-sm font-medium text-ink">
+            {t(`settings.theme.${id}` as TranslationKey)}
           </span>
         </label>
       {/each}
     </div>
-    <p class="mt-3 text-xs text-ink-faint">{t("settings.themeNote")}</p>
 
     <div class="mt-5 flex items-center justify-between gap-4 border-t border-surface-2 pt-4">
-      <div class="min-w-0">
-        <p class="text-sm text-ink">{t("settings.animationsLabel")}</p>
-        <p class="text-xs text-ink-faint">
-          {motion.reducedMotion && motion.pref === "system"
-            ? t("settings.animationsReduced")
-            : t("settings.animationsHint")}
-        </p>
-      </div>
+      <TitleInfo
+        title={t("settings.animationsLabel")}
+        info={motion.reducedMotion && motion.pref === "system"
+          ? t("settings.animationsReduced")
+          : t("settings.animationsHint")}
+      />
       <div class="flex shrink-0 gap-1" role="radiogroup" aria-label={t("settings.animationsLabel")}>
         {#each ANIMATION_PREFS as id (id)}
           <button
@@ -274,10 +273,7 @@
     </div>
 
     <div class="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-surface-2 pt-4">
-      <div class="min-w-0">
-        <p class="text-sm text-ink">{t("settings.backdropLabel")}</p>
-        <p class="text-xs text-ink-faint">{t("settings.backdropHint")}</p>
-      </div>
+      <TitleInfo title={t("settings.backdropLabel")} info={t("settings.backdropHint")} />
       <div class="flex shrink-0 flex-wrap gap-1" role="radiogroup" aria-label={t("settings.backdropLabel")}>
         {#each BACKDROPS as id (id)}
           <button
@@ -296,10 +292,7 @@
     </div>
 
     <div class="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-surface-2 pt-4">
-      <div class="min-w-0">
-        <p class="text-sm text-ink">{t("settings.sidebarOpacityLabel")}</p>
-        <p class="text-xs text-ink-faint">{t("settings.sidebarOpacityHint")}</p>
-      </div>
+      <TitleInfo title={t("settings.sidebarOpacityLabel")} info={t("settings.sidebarOpacityHint")} />
       <label class="flex shrink-0 items-center gap-3 text-xs text-ink-muted">
         <input
           type="range"
@@ -316,10 +309,7 @@
     </div>
 
     <div class="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-surface-2 pt-4">
-      <div class="min-w-0">
-        <p class="text-sm text-ink">{t("settings.panelOpacityLabel")}</p>
-        <p class="text-xs text-ink-faint">{t("settings.panelOpacityHint")}</p>
-      </div>
+      <TitleInfo title={t("settings.panelOpacityLabel")} info={t("settings.panelOpacityHint")} />
       <label class="flex shrink-0 items-center gap-3 text-xs text-ink-muted">
         <input
           type="range"
@@ -337,10 +327,7 @@
 
     {#if backdrop.value === "light"}
     <div class="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-surface-2 pt-4">
-      <div class="min-w-0">
-        <p class="text-sm text-ink">{t("settings.glowLabel")}</p>
-        <p class="text-xs text-ink-faint">{t("settings.glowHint")}</p>
-      </div>
+      <TitleInfo title={t("settings.glowLabel")} info={t("settings.glowHint")} />
       <div class="flex shrink-0 gap-1" role="radiogroup" aria-label={t("settings.glowLabel")}>
         {#each GLOW_VARIANTS as id (id)}
           <button
@@ -360,10 +347,7 @@
     {/if}
 
     <div class="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-surface-2 pt-4">
-      <div class="min-w-0">
-        <p class="text-sm text-ink">{t("settings.languageLabel")}</p>
-        <p class="text-xs text-ink-faint">{t("settings.languageHint")}</p>
-      </div>
+      <TitleInfo title={t("settings.languageLabel")} info={t("settings.languageHint")} />
       <div class="flex shrink-0 gap-1" role="radiogroup" aria-label={t("settings.languageLabel")}>
         {#each LANGUAGE_CHOICES as choice (choice.id)}
           <button
@@ -383,13 +367,8 @@
     </div>
   </section>
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
-    <div>
-      <h2 class="text-sm font-medium">{t("settings.sidebarTitle")}</h2>
-      <p class="mt-1 text-xs leading-relaxed text-ink-muted">
-        {t("settings.sidebarSubtitle")}
-      </p>
-    </div>
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
+    <TitleInfo tag="h2" title={t("settings.sidebarTitle")} info={t("settings.sidebarSubtitle")} />
 
     <ul class="grid gap-x-6 gap-y-2 sm:grid-cols-2">
       {#each moduleStore.modules as module (module.id)}
@@ -409,13 +388,8 @@
     </ul>
   </section>
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
-    <div>
-      <h2 class="text-sm font-medium">{t("update.settingsTitle")}</h2>
-      <p class="mt-1 text-xs leading-relaxed text-ink-muted">
-        {t("update.settingsExplain")}
-      </p>
-    </div>
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
+    <TitleInfo tag="h2" title={t("update.settingsTitle")} info={t("update.settingsExplain")} />
     <div class="flex items-center gap-3">
       <input
         id="update-check"
@@ -429,8 +403,8 @@
     </div>
   </section>
 
-  <section class="flex flex-col gap-3 rounded-xl border border-surface-2 bg-surface-1 p-6">
-    <h2 class="text-sm font-medium">{t("about.title")}</h2>
+  <section class="flex flex-col gap-3 rounded-xl border border-surface-3/60 panel p-6">
+    <TitleInfo tag="h2" title={t("about.title")} info={t("about.verify")} />
     <p class="text-xs leading-relaxed text-ink-muted">{t("about.official")}</p>
     <h3 class="mt-1 text-sm text-ink">{t("about.neverTitle")}</h3>
     <ul class="flex list-disc flex-col gap-1.5 pl-5 text-xs leading-relaxed text-ink-muted">
@@ -439,7 +413,6 @@
       <li>{t("about.never.service")}</li>
       <li>{t("about.never.delete")}</li>
     </ul>
-    <p class="text-xs text-ink-faint">{t("about.verify")}</p>
   </section>
 
   {#if store.error}
@@ -455,53 +428,45 @@
   {:else}
     {@const settings = store.settings}
 
-    <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
-      <div>
-        <h2 class="text-sm font-medium">{t("settings.packsTitle")}</h2>
-        <p class="mt-1 text-xs leading-relaxed text-ink-muted">
-          {t("settings.packsSubtitle")}
-        </p>
-      </div>
+    <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
+      <TitleInfo tag="h2" title={t("settings.packsTitle")} info={t("settings.packsSubtitle")} />
 
       <ul class="flex flex-col divide-y divide-surface-2">
         {#each settings.cleaner.packs as pack (pack.id)}
-          <li class="flex items-start gap-3 py-3">
+          <li class="flex items-center gap-3 py-2.5">
             <input
               id="pack-{pack.id}"
               type="checkbox"
-              class="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
+              class="size-4 shrink-0 accent-[var(--color-accent)]"
               checked={pack.enabled}
               onchange={(event) =>
                 store.setPackEnabled(pack.id, event.currentTarget.checked)}
             />
-            <span class="min-w-0 flex-1">
-              <label
-                for="pack-{pack.id}"
-                class="block text-sm font-medium text-ink"
-              >
-                {pack.name}
-              </label>
-              <span class="mt-1 block text-xs leading-relaxed text-ink-muted">
-                {pack.description}
-              </span>
-              <span class="mt-1 block text-[0.7rem] text-ink-faint">
-                {t("settings.packRules", { count: pack.ruleCount })} ·
-                {pack.enabledByDefault
-                  ? t("settings.packDefaultOn")
-                  : t("settings.packDefaultOff")}
-              </span>
-            </span>
+            <TitleInfo
+              title={pack.name}
+              info="{pack.description} {t('settings.packRules', { count: pack.ruleCount })} · {pack.enabledByDefault
+                ? t('settings.packDefaultOn')
+                : t('settings.packDefaultOff')}"
+              for="pack-{pack.id}"
+              class="text-sm font-medium text-ink"
+            />
           </li>
         {/each}
       </ul>
     </section>
 
-    <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
-      <h2 class="text-sm font-medium">{t("settings.duplicatesTitle")}</h2>
+    <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
+      <h2 class="text-sm font-semibold text-ink">{t("settings.duplicatesTitle")}</h2>
 
-      <label class="flex flex-col gap-1">
-        <span class="text-sm">{t("settings.minSize")}</span>
+      <div class="flex flex-col gap-1">
+        <TitleInfo
+          title={t("settings.minSize")}
+          info={t("settings.minSizeHint", { size: formatBytes(MIN_DUPLICATE_BYTES) })}
+          for="min-size"
+          class="text-sm text-ink"
+        />
         <select
+          id="min-size"
           class="max-w-48 rounded-lg border border-surface-2 bg-surface-1 px-2 py-1.5 text-sm"
           value={settings.duplicates.minSizeBytes}
           onchange={(event) =>
@@ -511,21 +476,22 @@
             <option value={choice.value}>{choice.label}</option>
           {/each}
         </select>
-        <span class="text-xs text-ink-faint">
-          {t("settings.minSizeHint", {
-            size: formatBytes(MIN_DUPLICATE_BYTES),
-          })}
-        </span>
-      </label>
+      </div>
     </section>
 
-    <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
-      <h2 class="text-sm font-medium">{t("settings.quarantineTitle")}</h2>
+    <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
+      <h2 class="text-sm font-semibold text-ink">{t("settings.quarantineTitle")}</h2>
 
-      <label class="flex flex-col gap-1">
-        <span class="text-sm">{t("settings.retentionDays")}</span>
+      <div class="flex flex-col gap-1">
+        <TitleInfo
+          title={t("settings.retentionDays")}
+          info={t("settings.retentionHint", { min: RETENTION_MIN, max: RETENTION_MAX })}
+          for="retention-days"
+          class="text-sm text-ink"
+        />
         <span class="flex items-center gap-2">
           <input
+            id="retention-days"
             type="number"
             class="w-24 rounded-lg border border-surface-2 bg-surface-1 px-2 py-1.5 text-sm tabular-nums"
             min={RETENTION_MIN}
@@ -536,17 +502,12 @@
           />
           <span class="text-sm text-ink-muted">{t("settings.days")}</span>
         </span>
-        <span class="text-xs leading-relaxed text-ink-faint">
-          {t("settings.retentionHint", {
-            min: RETENTION_MIN,
-            max: RETENTION_MAX,
-          })}
-        </span>
-      </label>
+      </div>
 
-      <label class="flex flex-col gap-1">
-        <span class="text-sm">{t("settings.maxBytes")}</span>
+      <div class="flex flex-col gap-1">
+        <TitleInfo title={t("settings.maxBytes")} info={t("settings.maxBytesHint")} for="max-bytes" class="text-sm text-ink" />
         <select
+          id="max-bytes"
           class="max-w-48 rounded-lg border border-surface-2 bg-surface-1 px-2 py-1.5 text-sm"
           value={settings.quarantine.maxBytes}
           onchange={(event) =>
@@ -561,10 +522,7 @@
             </option>
           {/if}
         </select>
-        <span class="text-xs leading-relaxed text-ink-faint">
-          {t("settings.maxBytesHint")}
-        </span>
-      </label>
+      </div>
     </section>
 
     <div class="flex items-center gap-3">
@@ -584,13 +542,8 @@
       {/if}
     </div>
 
-    <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
-      <div>
-        <h2 class="text-sm font-medium">{t("settings.profileTitle")}</h2>
-        <p class="mt-1 text-xs leading-relaxed text-ink-muted">
-          {t("settings.profileSubtitle")}
-        </p>
-      </div>
+    <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
+      <TitleInfo tag="h2" title={t("settings.profileTitle")} info={t("settings.profileSubtitle")} />
 
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn-secondary" disabled={profileBusy} onclick={exportProfile}>

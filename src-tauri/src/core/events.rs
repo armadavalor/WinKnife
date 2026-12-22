@@ -54,6 +54,9 @@ pub struct ScanProgress {
     /// analyse phase, after the walk). `None` while still counting.
     #[serde(default)]
     pub items_total: Option<u64>,
+    /// Bytes counted so far, for walks that size what they see (the disk map).
+    #[serde(default)]
+    pub bytes_scanned: Option<u64>,
 }
 
 /// Payload of [`SCAN_DONE`].
@@ -267,6 +270,7 @@ mod tests {
             current_path: None,
             pct: Some(50),
             items_total: None,
+            bytes_scanned: None,
         })
         .expect("serialize");
         assert!(json.get("itemsScanned").is_some(), "got {json}");

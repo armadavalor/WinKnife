@@ -1,7 +1,7 @@
 # Contributing to WinKnife
 
 Thanks for helping. WinKnife's core promise is **analyze first, never delete
-without consent, everything reversible**. Every contribution is judged against
+without consent, quarantine before removal**. Every contribution is judged against
 that promise before anything else.
 
 ## Ground rules

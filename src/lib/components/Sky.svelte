@@ -1,20 +1,27 @@
 <script lang="ts">
   /**
-   * Procedural "Bliss" backdrop: clouds over a green hill, drawn as a halftone
-   * dot raster or as ASCII. One canvas, 2D calls only (no image loads, so the
-   * production CSP is untouched). Capped at ~20 fps, paused while the window is
-   * hidden, and a single still frame when animations are off.
+   * Procedural backdrop. Halftone (both themes): an engraved indigo sky with
+   * cumulus clouds over an olive hill (textures baked once, then only drifted);
+   * the light theme only whitens the UI on top. ASCII: the clouds-over-a-hill glyph raster.
+   * One canvas, 2D calls only (no image loads, so the production CSP is
+   * untouched). Capped at ~20 fps, paused while the window is hidden or
+   * unfocused, and a single still frame when animations are off.
    */
   import { onMount } from "svelte";
   import { motion } from "$lib/stores/motion.svelte";
   import { rampChar, toneAt, type CellKind } from "$lib/sky";
+  import { bakeEngraving, drawEngraving, DRIFT_CYCLE, engravingSize, type EngravingScene } from "$lib/skyEngraving";
 
   let { mode }: { mode: "halftone" | "ascii" } = $props();
 
   const CELL_DOTS = 12; // CSS pixels per grid cell
   const CELL_ASCII = 14; // fewer, larger glyphs: drawImage per cell dominates the cost
-  const FRAME_MS = 1000 / 20; // clouds drift slowly; 20 fps reads smooth and halves the cost
+  const FRAME_MS = 1000 / 20; // calm drift; 20 fps reads smooth and halves the cost
   const STILL_T = 40; // where the clouds sit in the still frame
+  const RESIZE_SETTLE_MS = 180; // baking the engraving is slow: wait for the drag to stop
+  const MAX_FRAME_GAP_MS = 200; // after a stall the clouds do not jump
+  // A speed-1 cloud crosses the window in this long; the nearest (0.9) takes ~3.7 min, far banks (0.2) ~17 min.
+  const CROSS_MS = 200_000;
   // Clouds carry the picture; the sky between them stays quiet so cards read on top.
   const ALPHA: Record<CellKind, number> = { sky: 0.3, cloud: 0.6, hill: 0.5 };
   // Thin glyphs carry less ink than dots, so ASCII needs more strength to read.
@@ -39,6 +46,10 @@
   let rafId = 0;
   let last = 0;
   let start = 0;
+  // Engraving: baked textures for the current size, and the drift in window widths.
+  let scene: EngravingScene | null = null;
+  let offset = 0;
+  let resizeTimer = 0;
   // ASCII glyphs are pre-rendered once per palette/size: fillText per cell is ~15x slower than drawImage.
   let atlas: Map<string, HTMLCanvasElement> | null = null;
 
@@ -68,8 +79,30 @@
     atlas = null;
   }
 
+  const engraved = (): boolean => mode === "halftone";
+
+  /** Size the canvas for the current style: small and stretched for the engraving, DPR-sharp otherwise. */
+  function sizeCanvas(): void {
+    if (engraved()) {
+      const size = engravingSize(width, height);
+      if (!scene || scene.width !== size.width || scene.height !== size.height || canvas.width !== size.width) {
+        canvas.width = size.width;
+        canvas.height = size.height;
+        scene = ctx ? bakeEngraving(ctx, size.width, size.height) : null;
+      }
+    } else {
+      scene = null; // let the textures go
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+  }
+
   function draw(t: number): void {
     if (!ctx || width === 0) return;
+    if (scene) {
+      drawEngraving(ctx, scene, offset);
+      return;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.fillStyle = palette.ground;
@@ -110,6 +143,8 @@
   function frame(now: number): void {
     rafId = requestAnimationFrame(frame);
     if (now - last < FRAME_MS) return;
+    // Engraving drift in window widths, so a cloud crosses in the same time at any window size.
+    if (last > 0) offset = (offset + Math.min(MAX_FRAME_GAP_MS, now - last) / CROSS_MS) % DRIFT_CYCLE;
     last = now;
     draw((now - start) / 1000);
   }
@@ -123,10 +158,14 @@
   function redraw(): void {
     stop();
     readPalette();
+    if (width === 0) return;
+    sizeCanvas();
     if (motion.enabled && !document.hidden) {
       start = performance.now() - STILL_T * 1000;
+      last = 0;
       rafId = requestAnimationFrame(frame);
     } else {
+      offset = 0; // the still frame is the approved composition
       draw(STILL_T);
     }
   }
@@ -137,16 +176,24 @@
   }
 
   function resume(): void {
-    if (rafId === 0 && ctx && motion.enabled && !document.hidden) rafId = requestAnimationFrame(frame);
+    if (rafId === 0 && ctx && motion.enabled && !document.hidden) {
+      last = 0;
+      rafId = requestAnimationFrame(frame);
+    }
   }
 
   function resize(): void {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
     redraw();
+  }
+
+  /** The first size is drawn at once; later ones wait for the resize to settle (the engraving re-bakes). */
+  function resizeSoon(): void {
+    stop();
+    clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(resize, RESIZE_SETTLE_MS);
   }
 
   // Re-run when the mode or the animations switch changes.
@@ -159,7 +206,11 @@
   onMount(() => {
     ctx = canvas.getContext("2d");
     resize();
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(() => {
+      if (canvas.clientWidth === width && canvas.clientHeight === height) return; // the initial callback
+      if (width === 0) resize();
+      else resizeSoon();
+    });
     observer.observe(canvas);
     const themeWatch = new MutationObserver(redraw);
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -168,6 +219,8 @@
     window.addEventListener("focus", resume);
     return () => {
       stop();
+      clearTimeout(resizeTimer);
+      scene = null;
       observer.disconnect();
       themeWatch.disconnect();
       document.removeEventListener("visibilitychange", redraw);

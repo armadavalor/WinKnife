@@ -328,3 +328,38 @@ fn a_very_deep_tree_costs_a_small_multiple_of_its_walk() {
          ({scan_ms} ms around {walk_ms} ms)"
     );
 }
+
+/// Whole-drive timing on the machine running it: `WINKNIFE_PERF_ROOT` (default
+/// `C:\`). Read-only; prints rather than asserts, because a real drive has no
+/// fixed budget.
+///
+/// ```text
+/// cargo test --release --test treemap_perf real_drive -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "walks a whole real drive; run with --ignored"]
+fn real_drive_scan_time() {
+    let root = PathBuf::from(std::env::var("WINKNIFE_PERF_ROOT").unwrap_or_else(|_| "C:\\".into()));
+    let started = Instant::now();
+    let scan = treemap::scan(&root, &CancellationToken::new(), None);
+    let elapsed = started.elapsed();
+    let total = scan.root_total().expect("root aggregate");
+    println!(
+        "real drive {}: {} ms, {} dirs, {} files, {} bytes, {} links, {} unreadable",
+        root.display(),
+        elapsed.as_millis(),
+        scan.dirs.len(),
+        total.file_count,
+        total.total_bytes,
+        scan.links.len(),
+        scan.unreadable.len()
+    );
+
+    let conn = db::open_in_memory().expect("db");
+    let started = Instant::now();
+    treemap::save_cache(&conn, &scan).expect("cache");
+    println!(
+        "real drive cache write: {} ms",
+        started.elapsed().as_millis()
+    );
+}

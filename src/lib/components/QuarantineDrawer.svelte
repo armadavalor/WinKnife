@@ -1,5 +1,5 @@
 <!--
-  The quarantine drawer: proof that "everything reversible" is real.
+  The quarantine drawer: proof that cleaned files can come back.
 
   It lives in the shell rather than in the cleaner route, because the promise
   is global — whatever removed something, this is where it comes back from.

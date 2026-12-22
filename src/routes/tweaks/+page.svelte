@@ -113,7 +113,7 @@
   {#if store.status === "loading" || store.status === "idle"}
     <LoadingNote text={t("tweaks.loading")} />
   {:else if store.status === "error"}
-    <div class="flex flex-col items-start gap-3 rounded-xl border border-surface-3 bg-surface-1 p-5">
+    <div class="flex flex-col items-start gap-3 rounded-xl border border-surface-3/60 panel p-5">
       <p class="text-sm">{t("tweaks.loadError")}</p>
       <button
         type="button"
@@ -160,7 +160,7 @@
       {#each group.items as tweak (tweak.id)}
         {@const recommendation = store.recommendationOf(tweak)}
         {@const state = stateOf(tweak)}
-        <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-2 bg-surface-1 p-4">
+        <li class="flex flex-wrap items-start gap-4 rounded-xl border border-surface-3/60 panel p-4">
           <div class="min-w-0 flex-1">
             <p class="flex flex-wrap items-center gap-2">
               <span class="font-medium">{tweak.name}</span>
@@ -242,7 +242,7 @@
     </section>
     {/each}
 
-    <section class="rounded-xl border border-surface-2 bg-surface-1 p-4">
+    <section class="rounded-xl border border-surface-3/60 panel p-4">
       <h2 class="text-sm font-medium">{t("tweaks.updateTitle")}</h2>
       <p class="mt-1 text-xs text-ink-muted">{t("tweaks.updateIntro")}</p>
       {#if updateError}

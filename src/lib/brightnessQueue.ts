@@ -8,6 +8,23 @@ export function relativeBrightness(
   return startingValues.map((value) => Math.min(max, Math.max(min, value + delta)));
 }
 
+/** "All displays together": the brightness card's choice, shared with the dashboard. */
+export type SyncMode = "equal" | "relative";
+export const SYNC_MODE_KEY = "winknife.brightness.syncMode";
+
+export function readSyncMode(stored: string | null): SyncMode {
+  return stored === "equal" ? "equal" : "relative";
+}
+
+/**
+ * One absolute slider for every display, tracking the first one: Equal sets them
+ * all to it, Keep differences moves them all by the same step from the gesture's start.
+ */
+export function groupBrightness(startingValues: readonly number[], position: number, mode: SyncMode): number[] {
+  if (mode === "equal") return startingValues.map(() => position);
+  return relativeBrightness(startingValues, position - (startingValues[0] ?? position));
+}
+
 /** Contrast is available only after a successful read from an external monitor. */
 export function hasMonitorContrast(monitor: { internal: boolean; contrastPercent: number | null }): boolean {
   return !monitor.internal && monitor.contrastPercent !== null;

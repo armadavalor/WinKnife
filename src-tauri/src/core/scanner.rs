@@ -44,12 +44,11 @@
 //!   times and its `savings_bytes` reads sizes, and a stale clock reads older
 //!   than the truth, which is the direction that makes a freshly written file
 //!   look abandoned. The cleaner and the duplicate finder pay the syscall.
-//! - **Off** — clocks and size both come from the directory listing. Only the
-//!   treemap opts out, because it is the only thing here that walks a whole
-//!   drive; it accepts that a file written moments ago may be drawn at its
-//!   previous size until the next scan, which is a rectangle a few pixels wrong
-//!   rather than a wrong decision about a file
-//!   (phase 3).
+//! - **Off** — clocks and size both come from the directory listing, for a
+//!   caller that only draws sizes. The treemap makes the same trade but no
+//!   longer walks through here: a whole drive needs directories read on many
+//!   threads at once, so `modules::treemap::scan` has its own parallel walk
+//!   with these same rules (listing-only sizes, reparse points never followed).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

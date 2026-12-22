@@ -322,6 +322,34 @@ body {
   }
 }
 
+/*
+ * Frosted card: every page-level card and panel. Settings > Panel opacity sets
+ * --panel-alpha, so the slider reaches all of them. Border and radius stay with
+ * the caller. Dialogs, menus, inputs and coloured notices keep solid fills.
+ */
+@utility panel {
+  background-color: color-mix(in oklch, var(--color-surface-1) var(--panel-alpha, 80%), transparent);
+  backdrop-filter: blur(24px);
+}
+
+/*
+ * Text placed straight on the engraved sky (page titles, pinned tool labels).
+ * That sky is dark in every theme, so such text goes light with a dark halo,
+ * like desktop icon labels. Other backdrops follow the theme's ink.
+ */
+[data-sky="halftone"] .on-sky {
+  color: oklch(96% 0.015 90);
+  text-shadow:
+    0 1px 2px oklch(0% 0 0 / 0.7),
+    0 0 10px oklch(0% 0 0 / 0.45);
+}
+[data-sky="halftone"] .on-sky button {
+  color: inherit;
+}
+[data-sky="halftone"] .on-sky [role="tooltip"] {
+  text-shadow: none;
+}
+
 /* Buttons: one look per role, used by every route. */
 @utility btn-base {
   display: inline-flex;
@@ -420,4 +448,45 @@ body {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+/*
+ * On/off look for `<input type="checkbox" role="switch" class="switch">`.
+ * Still a native checkbox, so Space, labels and screen readers work as usual.
+ */
+@layer components {
+  .switch {
+    appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    inline-size: 2.5rem;
+    block-size: 1.375rem;
+    border: 1px solid color-mix(in oklch, var(--color-ink) 35%, transparent);
+    border-radius: 999px;
+    background: var(--color-surface-3);
+    cursor: pointer;
+    transition: background-color 150ms;
+  }
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset-block: 2px;
+    inset-inline-start: 2px;
+    aspect-ratio: 1;
+    border-radius: 999px;
+    background: var(--color-ink);
+    transition: translate 150ms;
+  }
+  .switch:checked {
+    border-color: transparent;
+    background: var(--color-accent);
+  }
+  .switch:checked::before {
+    translate: 1.125rem 0;
+    background: var(--color-on-accent);
+  }
+  .switch:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
 }

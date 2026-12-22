@@ -44,3 +44,27 @@ export function pickCategory(
   const match = groups.find((group) => group.category === wanted);
   return (match ?? groups[0])?.category ?? null;
 }
+
+/** Tools that live on the Desktop page instead of a sidebar group. */
+export const DESKTOP_MODULES: readonly string[] = ["wallpaper", "taskbar-style", "displays", "monitor-brightness", "notes"];
+
+/** Sidebar groups: clean-up and files share one "Storage & files" group. */
+export const NAV_GROUP_ORDER = ["storage", "system", "apps", "network", "power", "other"] as const;
+export type NavGroup = (typeof NAV_GROUP_ORDER)[number];
+
+/** The sidebar group a tool sits in. */
+export function navGroupOf(module: { category?: string }): NavGroup {
+  const category = categoryOf(module);
+  return category === "cleanup" || category === "files" ? "storage" : category;
+}
+
+/** Non-empty sidebar groups, Desktop tools left out, registry order inside. */
+export function groupForNav<T extends { id: string; category?: string }>(
+  modules: readonly T[],
+): { group: NavGroup; modules: T[] }[] {
+  const listed = modules.filter((module) => !DESKTOP_MODULES.includes(module.id));
+  return NAV_GROUP_ORDER.map((group) => ({
+    group,
+    modules: listed.filter((module) => navGroupOf(module) === group),
+  })).filter((entry) => entry.modules.length > 0);
+}

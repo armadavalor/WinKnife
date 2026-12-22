@@ -34,6 +34,17 @@ pub fn reveal_in_explorer(path: &Path) -> Result<()> {
     spawn(path)
 }
 
+/// Tell Explorer that registered file types changed, so its menus follow.
+pub fn file_types_changed() {
+    #[cfg(windows)]
+    if super::real_os_effects_armed() {
+        use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+        // SAFETY: this event takes no items.
+        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    }
+}
+
 #[cfg(windows)]
 fn spawn(path: &Path) -> Result<()> {
     use std::process::{Command, Stdio};

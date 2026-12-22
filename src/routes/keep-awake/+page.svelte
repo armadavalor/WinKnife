@@ -75,7 +75,7 @@
 
   {#if store.status.active && store.status.deadline}
     <section
-      class="flex flex-col items-center gap-3 rounded-xl border border-surface-2 bg-surface-1 px-6 py-8"
+      class="flex flex-col items-center gap-3 rounded-xl border border-surface-3/60 panel px-6 py-8"
     >
       <p class="text-xs uppercase tracking-wider text-ink-faint">
         {t("keepAwake.activeFor")}
@@ -105,7 +105,7 @@
     </p>
   {/if}
 
-  <section class="flex flex-col gap-4 rounded-xl border border-surface-2 bg-surface-1 p-6">
+  <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <label class="flex items-center gap-2 text-sm text-ink">
       <input type="checkbox" bind:checked={display} />
       {t("keepAwake.displayLabel")}
