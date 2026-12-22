@@ -80,7 +80,8 @@ ${readFileSync(join(here, "mock.js"), "utf8")}
 addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(css)}; document.head.append(s); });`,
   });
   await send("Page.navigate", {url: `http://127.0.0.1:${server.address().port}${route}`});
-  await sleep(1800);
+  for (let i = 0; i < 60 && !(await run(`!!document.querySelector("main button, main canvas, .cm-line")`).catch(() => false)); i++) await sleep(250);
+  await sleep(800);
   const path = route.split(/[?#]/)[0];
   if ((await run("location.pathname")) !== path) throw new Error(`wrong page for ${route}`);
 

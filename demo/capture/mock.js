@@ -156,7 +156,6 @@
     taskbar_style_get: () => ({settings: state.taskbar, support: "supported", conflict: false, applyFailed: false}),
     taskbar_style_set: ({options}) => ({settings: (state.taskbar = options), support: "supported", conflict: false, applyFailed: false}),
     wallpaper_get: () => state.wallpaper,
-    wallpaper_thumbnail: () => state.picture ?? null,
     wallpaper_save: ({preferences}) => ((state.wallpaper = {...state.wallpaper, preferences}), state.wallpaper),
     autostart_get: () => false,
     close_behavior_get: () => "ask",
