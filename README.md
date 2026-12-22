@@ -15,7 +15,7 @@ Every finding comes with a reason. Every removal goes to quarantine first.
 
 [**Download**](https://github.com/armadavalor/WinKnife/releases/latest) · [Türkçe](README.tr.md)
 
-[![WinKnife in 15 seconds: scan with reasons, quarantine, restore, every tool](assets/demo/demo.gif)](assets/demo/demo.mp4)
+[![WinKnife in 20 seconds: scan with reasons, quarantine, restore, disk map, desktop controls, sticky notes](assets/demo/demo.gif)](assets/demo/demo.mp4)
 
 </div>
 

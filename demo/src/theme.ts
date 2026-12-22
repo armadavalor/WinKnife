@@ -6,9 +6,7 @@ export const H = 1080;
 
 /** Cloud cream from the engraved sky; the headline colour. */
 export const CREAM = "#f4ead0";
-export const TEAL = "#19c3d6";
 export const FONT = "'Archivo Variable', sans-serif";
-export const UI_FONT = "Segoe UI, system-ui, sans-serif";
 
 export const clamp = {extrapolateLeft: "clamp", extrapolateRight: "clamp"} as const;
 /** Things that arrive: fast in, long settle. */

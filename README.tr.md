@@ -15,7 +15,7 @@ Her bulgunun bir nedeni vardır. Kaldırılan her dosya önce karantinaya alın�
 
 [**İndir**](https://github.com/armadavalor/WinKnife/releases/latest) · [English](README.md)
 
-[![15 saniyede WinKnife: gerekçeli tarama, karantina, geri yükleme, tüm araçlar](assets/demo/demo.gif)](assets/demo/demo.mp4)
+[![20 saniyede WinKnife: gerekçeli tarama, karantina, geri yükleme, disk haritası, masaüstü ayarları, yapışkan notlar](assets/demo/demo.gif)](assets/demo/demo.mp4)
 
 </div>
 

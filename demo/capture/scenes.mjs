@@ -36,16 +36,16 @@ const takes = {
 
   /** Scan, results, and one reason opened in full. */
   async clean() {
-    const p = await open("/cleaner", {width: 680, height: 430, scale: 3, css: `${page(640)} main div:has(> input[type=search]) { display: none !important }
+    const p = await open("/cleaner", {width: 600, height: 360, scale: 3, css: `${page(560)} main div:has(> input[type=search]) { display: none !important }
       .sticky { margin: 0 !important; padding: 12px 16px !important; border: 1px solid var(--color-surface-3); border-radius: 12px; background: var(--color-surface-0) !important }`, storage: SOLID});
     await p.run(`__held.add("start_scan")`);
-    const f = await film(p, "clean", {x: 0, y: 0, w: 640, h: 430}, {transparent: true});
-    await f.place(500, 330);
+    const f = await film(p, "clean", {x: 0, y: 0, w: 560, h: 360}, {transparent: true});
+    await f.place(430, 290);
     await p.run(`[...document.querySelectorAll("main button")].find((b) => b.textContent.trim().startsWith("Scan")).click()`);
     await p.sleep(120);
     const spots = ["Google\\\\Chrome\\\\User Data", "Microsoft\\\\Edge\\\\User Data", "npm-cache\\\\_cacache", "Temp", "Packages", "CrashDumps"];
     f.mark("scan");
-    await f.hold(36, (i) => p.run(`__emit("scan:progress", {scanId: "s1", module: "cleaner", itemsScanned: ${Math.round(18240 * ((i + 1) / 36) ** 1.6)}, itemsTotal: 18240, currentPath: "C:\\\\Users\\\\Demo\\\\AppData\\\\Local\\\\${spots[Math.floor(i / 8) % spots.length]}", pct: null})`));
+    await f.hold(26, (i) => p.run(`__emit("scan:progress", {scanId: "s1", module: "cleaner", itemsScanned: ${Math.round(18240 * ((i + 1) / 26) ** 1.6)}, itemsTotal: 18240, currentPath: "C:\\\\Users\\\\Demo\\\\AppData\\\\Local\\\\${spots[Math.floor(i / 8) % spots.length]}", pct: null})`));
     await p.run(`__release("start_scan")`);
     await p.sleep(200);
     f.mark("results");
@@ -54,7 +54,9 @@ const takes = {
     await f.move(row, 28, [0.42, 0.7]);
     await f.hold(3);
     f.mark("reason");
-    await f.click(56);
+    await f.click(8);
+    await f.move({x: row.x + row.w + 14, y: row.y + row.h + 44}, 18); // off the text it opened
+    await f.hold(30);
     await f.move(await p.box("main button", "Clean up"), 28);
     await f.hold(3);
     f.mark("click");
@@ -73,7 +75,7 @@ const takes = {
     await p.sleep(200);
     const dialog = even(await p.box("[role=alertdialog]"));
     const f = await film(p, "dialog", dialog);
-    await f.place(dialog.x + dialog.w * 0.5, dialog.y + dialog.h * 0.5);
+    await f.place(dialog.x + dialog.w * 0.35, dialog.y + dialog.h * 0.9);
     await f.hold(24);
     await f.move(await p.box("[role=alertdialog] button", "Clean up"), 24);
     await f.hold(4);
@@ -109,7 +111,7 @@ const takes = {
 
   /** Two levels of the disk map, and where each block of the first one sits. */
   async map() {
-    const p = await open("/treemap", {width: 1180, height: 760, scale: 2.5, css: `${page(1000)} main > div { height: 700px !important } main > div > div.grid { grid-template-columns: 1fr !important } main > div > div.grid > aside { display: none !important }`, storage: SOLID});
+    const p = await open("/treemap", {width: 900, height: 700, scale: 3, css: `${page(720)} main > div { height: 560px !important } main .min-h-96 { min-height: 0 !important } main .min-h-96 ~ * { visibility: hidden !important } main > div > div.grid { grid-template-columns: 1fr !important } main > div > div.grid > aside { display: none !important }`, storage: SOLID});
     const box = even(await p.box("main canvas"));
     await p.run(`document.activeElement?.blur()`);
     await p.still(join(PUBLIC, "map.png"), {clip: box, transparent: true});
@@ -208,32 +210,30 @@ const takes = {
     const last = await line(4);
     await f.move({x: last.x + 90, y: last.y + last.h / 2}, 18);
     await f.click(3);
+    await f.move({x: 262, y: 214}, 14);
     f.mark("type");
     await f.type("Rent 1250*12 =", 3);
     f.mark("sum");
     await f.hold(18);
     await f.move(await p.box(".cm-line:nth-child(3) .box"), 20, [0.4, 0.5]);
     f.mark("tick");
-    await f.click(50);
+    await f.click(8);
+    await f.move({x: 150, y: 214}, 18);
+    await f.hold(24);
     await p.sleep(800); // the note saves itself after a pause
     if (!(await p.run("__state.note.text")).includes("☑ Book the van")) throw new Error("the box was not ticked");
     f.save();
     await p.close();
   },
 
-  /** Two quiet notes for the back of the shot. */
-  async papers() {
+  /** A quiet second note beside the first. */
+  async paint() {
     const size = [300, 250];
     const style = {font: "", fontSize: 17, lineSpacing: 150, opacity: 100, color: null, ink: null};
-    const notes = {
-      "note-paint": {paper: "sage", text: "Paint\nWalls 4*38 =\nPrimer 2*24 =\nBrushes 19 + 11 =", marks: [{kind: "heading", value: "on", from: 0, to: 5}]},
-      "note-calls": {paper: "shell", text: "Calls\n☑ Landlord\n☑ Internet\n☐ Movers", marks: [{kind: "heading", value: "on", from: 0, to: 5}]},
-    };
-    for (const [name, note] of Object.entries(notes)) {
-      const p = await open("/note", {width: size[0], height: size[1], scale: 3, label: "note-x", css: ".cm-cursorLayer { display: none } .cm-content { caret-color: transparent !important }", state: {note: {id: "x", layer: "normal", folded: false, remindAt: null, due: false, app: null, image: null, size, style, ...note}}});
-      await p.still(join(PUBLIC, `${name}.png`));
-      await p.close();
-    }
+    const note = {id: "x", paper: "sage", text: "Paint\nWalls 4*38 =\nPrimer 2*24 =\nBrushes 19 + 11 =", marks: [{kind: "heading", value: "on", from: 0, to: 5}], layer: "normal", folded: false, remindAt: null, due: false, app: null, image: null, size, style};
+    const p = await open("/note", {width: size[0], height: size[1], scale: 3, label: "note-x", css: ".cm-cursorLayer { display: none } .cm-content { caret-color: transparent !important }", state: {note}});
+    await p.still(join(PUBLIC, "note-paint.png"));
+    await p.close();
   },
 };
 
