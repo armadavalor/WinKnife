@@ -59,6 +59,9 @@ pub fn is_dry_run(args: impl IntoIterator<Item = String>) -> bool {
 /// `--module=<id>` (phase 5, task 1).
 pub const MODULE_FLAG: &str = "--module";
 
+/// Added to the command line of the version an update starts.
+pub(crate) const UPDATED_FLAG: &str = "--updated";
+
 /// The route the shell opens when a launch names no module it knows.
 pub const DASHBOARD_ROUTE: &str = "/dashboard";
 
@@ -79,9 +82,12 @@ pub struct LaunchArgs {
 /// because it can never equal the flag.
 pub fn parse_launch_args(args: impl IntoIterator<Item = String>) -> LaunchArgs {
     let mut parsed = LaunchArgs::default();
+    let mut updated = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
-        if arg == new_menu::NEW_NOTE_FLAG {
+        if arg == UPDATED_FLAG {
+            updated = true;
+        } else if arg == new_menu::NEW_NOTE_FLAG {
             parsed.new_note = true;
         } else if arg == MODULE_FLAG {
             parsed.module = Some(args.next().unwrap_or_default());
@@ -92,6 +98,8 @@ pub fn parse_launch_args(args: impl IntoIterator<Item = String>) -> LaunchArgs {
             parsed.module = Some(value.to_owned());
         }
     }
+    // The updater starts the new version with the old command line.
+    parsed.new_note &= !updated;
     parsed
 }
 
@@ -173,7 +181,7 @@ pub fn handle_second_instance<R: tauri::Runtime>(app: &tauri::AppHandle<R>, argv
 
     let args = parse_launch_args(argv);
     if args.new_note {
-        modules::notes::window::create(app);
+        tray::new_note(app);
         return;
     }
     // Recorded before the window opens: a window rebuilt from the tray asks
@@ -693,6 +701,17 @@ pub fn run() {
         core::platform::wait_for_exit(pid);
     }
 
+    let context = tauri::generate_context!();
+    // The single-instance plugin cannot see an elevated copy and would start a
+    // second one on the same data.
+    if core::platform::elevated_copy_runs(&context.config().identifier) {
+        core::platform::show_fatal_error(
+            "WinKnife",
+            "WinKnife is already running as administrator. Use its tray icon.",
+        );
+        return;
+    }
+
     let app = tauri::Builder::default()
         // First, so a second launch is turned away before any other plugin or
         // `setup` runs in it: it forwards its argv here and exits, and never
@@ -741,7 +760,7 @@ pub fn run() {
             // (`create: false` in tauri.conf.json): nothing flashes at sign-in
             // and no WebView2 is spent until the user opens it.
             if launch.new_note {
-                modules::notes::window::create(app.handle());
+                tray::new_note(app.handle());
             } else if !background {
                 show_main(app.handle());
             }
@@ -764,7 +783,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(invoke_handler())
-        .build(tauri::generate_context!());
+        .build(context);
     match app {
         Ok(app) => app.run(|handle, event| {
             // Closing to the tray destroys the main window; when it was the
@@ -1192,6 +1211,7 @@ mod tests {
     fn no_module_flag_means_no_module() {
         assert_eq!(parse_launch_args(argv(&[])), LaunchArgs::default());
         assert!(parse_launch_args(argv(&["--new-note"])).new_note);
+        assert!(!parse_launch_args(argv(&["--new-note", "--updated"])).new_note);
         assert_eq!(parse_launch_args(argv(&["--dry-run"])).module, None);
         // Only the exact flag counts.
         assert_eq!(parse_launch_args(argv(&["--modules=startup"])).module, None);

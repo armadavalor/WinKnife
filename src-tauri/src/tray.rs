@@ -278,11 +278,7 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         ITEM_CANCEL => cancel_timer(app),
         ITEM_BRIGHTNESS => open_module(app, "monitor-brightness"),
         ITEM_BRIGHTNESS_UNDO => change_brightness(app, None),
-        ITEM_NOTE_NEW => {
-            if !notes::create(app) {
-                open_module(app, "notes");
-            }
-        }
+        ITEM_NOTE_NEW => new_note(app),
         ITEM_NOTES_SHOW => notes::show_all(app),
         ITEM_DISPLAYS => open_module(app, "displays"),
         ITEM_DISPLAYS_UNDO => displays_clicked(app, Change::Undo),
@@ -320,7 +316,14 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-fn open_module(app: &AppHandle, module: &str) {
+/// Start a note, or show the list when it is full.
+pub(crate) fn new_note<R: Runtime>(app: &AppHandle<R>) {
+    if !notes::create(app) {
+        open_module(app, "notes");
+    }
+}
+
+fn open_module<R: Runtime>(app: &AppHandle<R>, module: &str) {
     crate::record_launch_route(
         app,
         &crate::LaunchArgs {

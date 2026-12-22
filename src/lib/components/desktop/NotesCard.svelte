@@ -28,12 +28,23 @@
   const trashed = $derived((notes ?? []).filter((note) => note.trashedAt !== null));
   const shown = $derived(kept.filter((note) => fold(note.text).includes(fold(query.trim()))));
 
+  /** Changes can arrive faster than the list: one request, then the newest. */
+  let loading = false;
+  let stale = false;
   async function refresh() {
+    stale = true;
+    if (loading) return;
+    loading = true;
     try {
-      notes = await listNotes();
+      while (stale) {
+        stale = false;
+        notes = await listNotes();
+      }
       failed = false;
     } catch {
       failed = true;
+    } finally {
+      loading = false;
     }
   }
 

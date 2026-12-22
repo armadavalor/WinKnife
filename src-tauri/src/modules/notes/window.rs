@@ -241,17 +241,20 @@ fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str, event: &WindowEvent) {
                 notes.set_size(id, size.width, size.height);
             }
         }
-        // Editing lifts a desktop note above other windows; put it back.
-        WindowEvent::Focused(false)
-            if notes
-                .get(id)
-                .is_some_and(|note| on_desktop(&note.content)) =>
-        {
-            if let Some(handle) = window(app, id).and_then(|window| window.hwnd().ok()) {
-                foreground::send_to_back(handle);
-            }
-        }
+        // Editing lifts a desktop note above other windows; put it back. Its
+        // settings need it in view.
+        WindowEvent::Focused(false) if settings_window(app, id).is_none() => settle(app, id),
         _ => {}
+    }
+}
+
+/// Lay a desktop note back behind the other windows.
+fn settle<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let note = service(app).and_then(|notes| notes.get(id));
+    if note.is_some_and(|note| on_desktop(&note.content)) {
+        if let Some(handle) = window(app, id).and_then(|window| window.hwnd().ok()) {
+            foreground::send_to_back(handle);
+        }
     }
 }
 
@@ -362,7 +365,10 @@ pub(crate) fn edit<R: Runtime>(app: &AppHandle<R>, id: &str, content: Content) -
                 let _ = window.set_size(size(&note));
             }
             if restacked {
-                let _ = window.set_always_on_top(on_top(&note.content));
+                // The settings second, so that they stay above the note.
+                for window in [Some(&window), settings_window(app, &id).as_ref()] {
+                    let _ = window.map(|window| window.set_always_on_top(on_top(&note.content)));
+                }
                 if let (true, Ok(handle)) = (on_desktop(&note.content), window.hwnd()) {
                     foreground::send_to_back(handle);
                 }
@@ -425,6 +431,13 @@ fn build_settings<R: Runtime>(app: &AppHandle<R>, id: &str) -> tauri::Result<()>
         let place: PhysicalPosition<i32> = beside(note, own, area(&monitor)).into();
         settings.set_position(place)?;
     }
+    let handle = app.clone();
+    let id = id.to_owned();
+    settings.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            settle(&handle, &id);
+        }
+    });
     settings.show()?;
     settings.set_focus()
 }
@@ -476,11 +489,15 @@ fn follow_opacity<R: Runtime>(app: &AppHandle<R>, id: &str) -> tauri::Result<()>
         return Ok(());
     };
     let page = window.inner_position()?;
+    let before = window.outer_position()?;
     window.set_shadow(!note.style.is_sheer())?;
     window.set_size(size(&note))?;
     let (inner, outer) = (window.inner_position()?, window.outer_position()?);
     let place = (page.x - inner.x + outer.x, page.y - inner.y + outer.y);
-    notes.set_position(id, place);
+    // Not when a missing screen keeps the note away from its own place.
+    if note.position == Some((before.x, before.y)) {
+        notes.set_position(id, place);
+    }
     window.set_position(PhysicalPosition::new(place.0, place.1))
 }
 
@@ -526,9 +543,14 @@ pub(crate) fn tick<R: Runtime>(app: &AppHandle<R>) {
         if let Some(front) = foreground::front_app() {
             on_main(app, move |app| {
                 for note in tied {
-                    let handle = window(app, &note.id).and_then(|window| window.hwnd().ok());
-                    if let (Some(handle), Some(visible)) = (handle, note.visible_with(&front)) {
-                        foreground::set_visible(handle, visible);
+                    let Some(visible) = note.visible_with(&front) else {
+                        continue;
+                    };
+                    let windows = [window(app, &note.id), settings_window(app, &note.id)];
+                    for window in windows.into_iter().flatten() {
+                        if let Ok(handle) = window.hwnd() {
+                            foreground::set_visible(handle, visible);
+                        }
                     }
                 }
             });

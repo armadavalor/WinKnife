@@ -25,9 +25,13 @@
   const colors = $derived(note ? colorsOf(note) : null);
   const size = $derived<[number, number]>(note?.size ?? [280, 260]);
 
+  /** Counts changes made here: an answer from before one is out of date. */
+  let changes = 0;
   async function load() {
+    const before = changes;
     try {
-      note = await noteGet();
+      const current = await noteGet();
+      if (before === changes) note = current;
     } catch {
       failed = "notes.failed";
     }
@@ -38,6 +42,7 @@
   let stale = false;
   async function set(change: Partial<NoteStyle>) {
     if (!note) return;
+    changes += 1;
     Object.assign(note.style, change);
     stale = true;
     if (saving) return;
@@ -73,6 +78,7 @@
       const other = Math.round((size[1 - side] * next[side]) / size[side]);
       next[1 - side] = Math.min(high, Math.max(low, other));
     }
+    changes += 1;
     note.size = next;
     await noteResize(...next).catch(() => (failed = "notes.failed"));
   }
@@ -109,7 +115,10 @@
   onMount(() => {
     void load();
     noteFonts().then((names) => (fonts = names), () => {});
-    const listening = onNoteStyled((changed) => (note = changed));
+    const listening = onNoteStyled((changed) => {
+      changes += 1;
+      note = changed;
+    });
     return () => void listening.then((stop) => stop());
   });
 

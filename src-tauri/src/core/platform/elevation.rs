@@ -208,6 +208,35 @@ mod sys {
     pub(super) fn wait_for_exit(_pid: u32, _timeout: Duration) {}
 }
 
+/// Whether an elevated copy of the app runs and this one is not elevated. Asks
+/// for the mutex of the single-instance plugin, which takes the refusal for
+/// "no other copy".
+pub(crate) fn elevated_copy_runs(identifier: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use windows::core::HSTRING;
+        use windows::Win32::Foundation::{CloseHandle, E_ACCESSDENIED};
+        use windows::Win32::System::Threading::CreateMutexW;
+
+        let name = HSTRING::from(format!("{identifier}-sim"));
+        // SAFETY: the name outlives the call, and the handle is closed at once.
+        unsafe {
+            match CreateMutexW(None, false, &name) {
+                Ok(mutex) => {
+                    let _ = CloseHandle(mutex);
+                    false
+                }
+                Err(error) => error.code() == E_ACCESSDENIED,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = identifier;
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

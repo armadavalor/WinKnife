@@ -2167,6 +2167,7 @@ pub async fn update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), ApiErro
         let installer_paused = Arc::clone(&paused);
         let update = app
             .updater_builder()
+            .installer_arg(crate::UPDATED_FLAG)
             .on_before_exit(move || {
                 // The installer ends the process without `RunEvent::Exit`.
                 note_window::flush(&before_exit);
