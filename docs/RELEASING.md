@@ -59,6 +59,10 @@ VirusTotal links and checksums to the notes, then explicitly publishes it.
 No tag, push, release publication or external file upload is performed by the
 local packaging script.
 
+`install-smoke.yml` covers the install part on a clean runner. Before publishing,
+run it with `release_run=<release workflow run id>`; after publishing, run it with
+`update_from=<previous version>` to update that version through the app itself.
+
 ## In-app updater
 
 The app's "Update now" button downloads `latest.json` from

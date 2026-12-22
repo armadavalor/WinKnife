@@ -1,7 +1,9 @@
 name: install smoke
 
 # Installs a published release on a fresh Windows runner: silent NSIS install,
-# launch and uninstall, then validates the winget manifest in packaging/winget.
+# launch and uninstall, then validates the winget manifest in packaging/winget
+# if that version has one. With release_run it tests a draft before publication;
+# with update_from it updates an older release through the app's own updater.
 on:
   workflow_dispatch:
     inputs:
@@ -9,15 +11,25 @@ on:
         description: Release version without the leading v
         required: true
         default: "0.5.0"
+      release_run:
+        description: Release workflow run id to take the installer from instead (draft releases)
+        required: false
+        default: ""
+      update_from:
+        description: Older release to update to this version, which must be the latest published one
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   install:
     runs-on: windows-latest
     env:
       VERSION: ${{ inputs.version || '0.5.0' }}
+      RELEASE_RUN: ${{ inputs.release_run }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +37,11 @@ jobs:
       - name: Download and verify installer
         shell: pwsh
         run: |
-          gh release download "v$env:VERSION" -R $env:GITHUB_REPOSITORY -p "*-setup.exe" -p SHA256SUMS.txt -D dl
+          if ($env:RELEASE_RUN) {
+            gh run download $env:RELEASE_RUN -R $env:GITHUB_REPOSITORY -n winknife-release-candidate -D dl
+          } else {
+            gh release download "v$env:VERSION" -R $env:GITHUB_REPOSITORY -p "*-setup.exe" -p SHA256SUMS.txt -D dl
+          }
           $exe = Get-ChildItem dl -Filter *-setup.exe | Select-Object -First 1
           $want = (Select-String -Path dl/SHA256SUMS.txt -Pattern $exe.Name).Line.Split(' ')[0]
           $got = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash
@@ -75,6 +91,7 @@ jobs:
       # The direct install above covers the installer itself; the manifest
       # gets a full install test in the winget-pkgs validation pipeline.
       - name: winget manifest validation
+        if: hashFiles(format('packaging/winget/manifests/a/armadavalor/WinKnife/{0}/*.yaml', env.VERSION)) != ''
         shell: pwsh
         run: |
           winget settings --enable LocalManifestFiles
@@ -84,3 +101,35 @@ jobs:
           Write-Host $out
           if ($out -notmatch 'Manifest validation succeeded') { throw "winget validate failed" }
           exit 0
+
+  update:
+    if: inputs.update_from != ''
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+      FROM: ${{ inputs.update_from }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install the older release and update it in the app
+        shell: pwsh
+        run: |
+          gh release download "v$env:FROM" -R $env:GITHUB_REPOSITORY -p "*-setup.exe" -D dl
+          Start-Process (Get-ChildItem dl -Filter *-setup.exe).FullName -ArgumentList '/S' -Wait
+          $app = Join-Path $env:LOCALAPPDATA 'WinKnife\winknife.exe'
+          # Same as ci.yml: only the machine-wide policy opens the DevTools port
+          # on the elevated runner. Throwaway runner only.
+          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force $key | Out-Null
+          New-ItemProperty -Force $key -Name 'winknife.exe' -Value '--remote-debugging-port=9222' | Out-Null
+          Start-Process $app
+          node scripts/qa/update-smoke.mjs $env:FROM $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $arp = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WinKnife'
+          if ($arp.DisplayVersion -ne $env:VERSION) { throw "ARP version $($arp.DisplayVersion)" }

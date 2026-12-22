@@ -6,27 +6,10 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 
 ## [Unreleased]
 
-## [0.7.0] — 2026-12-20
+## [0.7.0] — 2026-12-23
 
 ### Added
 
-- **Live wallpaper** (off by default) — an animated desktop wallpaper behind the
-  icons, drawn once across all monitors. Ships with *Kızıl Yelken*, an original
-  scene whose colours follow the local time of day. Pauses for full-screen apps,
-  a locked session and (optionally) battery power. You can add your own
-  wallpaper folders; they run offline with no access to WinKnife.
-- **Taskbar style** — give the Windows taskbar a clear, solid, blurred or acrylic
-  finish, with an optional style for maximized windows. WinKnife restores the
-  Windows appearance when styling is disabled or the app exits.
-- **Monitor brightness** — adjust supported displays individually or together.
-  Group adjustments can preserve brightness differences. External displays with
-  readable DDC/CI contrast have a contrast slider.
-- **Display profiles** — apply built-in or saved per-display profiles and undo
-  changes with one click. The tray offers profiles and quick brightness
-  levels. Display capability cards show available hardware controls and DDC/CI details.
-- **Displays** — the Windows + P choices, a switch for every connected screen and
-  saved layouts, on the Desktop page and in the tray menu. A layout WinKnife has
-  not seen before is undone after 15 seconds unless you keep it.
 - **Sticky notes** — notes on the desktop with checklists, sums (`1250 * 12 =`)
   and reminders. A note can stay on top, lie on the desktop or show only while
   one app is in front. Deleted notes wait in a trash.
@@ -37,15 +20,51 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 - **Sticky note in the New menu** (off by default) — a switch on the Sticky notes
   card adds "Sticky note" to the menu you get by right-clicking the desktop or a
   folder and choosing New.
+- **Displays** — the Windows + P choices, a switch for every connected screen and
+  saved layouts, on the Desktop page and in the tray menu. A layout WinKnife has
+  not seen before is undone after 15 seconds unless you keep it.
+- **Live wallpaper** (off by default) — an animated wallpaper behind the desktop
+  icons. Ships with *Kızıl Yelken*, an original scene whose colours follow the
+  local time of day. Add a video (MP4, WebM or MOV) or your own HTML wallpaper
+  folder, or import video and web projects from Wallpaper Engine. Wallpapers run
+  offline with no access to WinKnife. They pause for full-screen apps, on a locked
+  session and (optionally) on battery power, and each screen pauses on its own
+  while a window covers it.
+- **Taskbar style** — give the Windows taskbar a clear, solid, blurred or acrylic
+  finish, with an optional style for maximized windows. WinKnife restores the
+  Windows appearance when styling is disabled or the app exits.
+- **Monitor brightness** — adjust supported displays individually or together.
+  Group adjustments can preserve brightness differences. External displays with
+  readable DDC/CI contrast have a contrast slider.
+- **Display profiles** — apply built-in or saved per-display profiles and undo
+  changes with one click. The tray offers profiles and quick brightness
+  levels. Display capability cards show available hardware controls and DDC/CI details.
+- **Desktop page** — wallpaper, taskbar, displays, brightness and notes in one place.
+- **Tool search** — find any tool from the sidebar; Ctrl+K puts the cursor there.
+- **Start with Windows** (off by default) — starts WinKnife in the tray at sign-in.
 
 ### Changed
 
-- **Live wallpaper** — frames are evenly spaced at the chosen rate, and a screen
-  covered by a window pauses on its own instead of only when all are covered.
+- **New look** — an engraved sky, frosted-glass cards in every page, grouped
+  sidebar and page names in the title bar. Pinned tools are icon tiles you can drag
+  into order.
+- **Closing the window** — if a desktop feature needs WinKnife to keep running, it
+  asks whether to stay in the tray or quit. Settings keeps your answer.
+- **Memory** — in the tray WinKnife no longer keeps its window loaded: about 35 MB
+  instead of about 670 MB with the wallpaper off.
+- **Disk map** — reads any drive or folder many times faster, shows sizes per file
+  type and can be stopped while it reads.
+- **Hosts File** — search, filters and groups, and files with tens of thousands of
+  lines stay responsive.
+- **Shutdown Timer** — a 24-hour time picker and a line that says when it will happen.
+- Reasons from the remaining tools are now translated (Turkish).
 
-### Changed
-- Reasons from the remaining tools (environment variables, file unlocker, hosts,
-  network, restore point, scheduled scan, disk map) are now translated (Turkish).
+### Fixed
+
+- **Network** — the page no longer hangs on "Reading the network ports" when a
+  program holds several identical sockets.
+- The app no longer says that everything can be undone. Emptying the recycle bin is
+  permanent, and the quarantine removes files for good past its age or size limit.
 
 ## [0.6.0] — 2026-11-02
 
