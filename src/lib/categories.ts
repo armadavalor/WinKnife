@@ -46,7 +46,7 @@ export function pickCategory(
 }
 
 /** Tools that live on the Desktop page instead of a sidebar group. */
-export const DESKTOP_MODULES: readonly string[] = ["wallpaper", "taskbar-style", "monitor-brightness"];
+export const DESKTOP_MODULES: readonly string[] = ["wallpaper", "taskbar-style", "displays", "monitor-brightness"];
 
 /** Sidebar groups: clean-up and files share one "Storage & files" group. */
 export const NAV_GROUP_ORDER = ["storage", "system", "apps", "network", "power", "other"] as const;

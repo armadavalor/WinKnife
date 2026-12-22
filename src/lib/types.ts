@@ -1034,6 +1034,30 @@ export interface KeepAwakeStatus {
   display: boolean;
 }
 
+/** The four choices of the Windows + P menu. */
+export type DisplayTopology = "internal" | "clone" | "extend" | "external";
+
+/** A connected screen; `placement` is null while it is off. */
+export interface DisplayRow {
+  id: string;
+  name: string | null;
+  internal: boolean;
+  placement: { x: number; y: number; width: number; height: number; refresh: [number, number] } | null;
+}
+
+export interface DisplaysView {
+  displays: DisplayRow[];
+  topology: DisplayTopology | null;
+  presets: { id: string; name: string; available: boolean; current: boolean }[];
+  canUndo: boolean;
+}
+
+export type DisplayChange =
+  | { kind: "topology"; topology: DisplayTopology }
+  | { kind: "display"; id: string; on: boolean }
+  | { kind: "preset"; id: string }
+  | { kind: "undo" };
+
 /** A connected display. A null percentage means hardware control is unavailable. */
 export interface MonitorBrightnessRow {
   id: string;

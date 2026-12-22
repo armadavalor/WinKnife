@@ -14,6 +14,7 @@ pub mod close_behavior;
 pub mod commands;
 pub mod core;
 pub mod modules;
+mod tray;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -432,6 +433,10 @@ pub fn manage_state<R: tauri::Runtime>(
             dry_run,
         ),
     ));
+    app.manage(Arc::new(modules::displays::DisplaysService::new(
+        Arc::new(core::platform::displays::SystemDisplays),
+        dry_run,
+    )));
 
     Ok(timer)
 }
@@ -563,6 +568,11 @@ fn application_commands<R: tauri::Runtime>(
         commands::monitor_brightness_profile_apply,
         commands::monitor_brightness_profile_undo,
         commands::monitor_brightness_tray_locale,
+        commands::displays_view,
+        commands::displays_change,
+        commands::displays_preset_save,
+        commands::displays_preset_delete,
+        commands::displays_cast,
         commands::unlocker_query,
         commands::unlocker_request_close,
         commands::elevation_status,
@@ -1025,6 +1035,7 @@ mod listener {
             if let Err(error) = handle.emit("monitor-brightness:changed", ()) {
                 tracing::debug!(%error, "could not notify UI of display change");
             }
+            crate::tray::displays_changed(&handle);
         });
         if let Err(error) = result {
             tracing::warn!(%error, "automatic display refresh unavailable");
@@ -1051,237 +1062,6 @@ mod events {
             SHUTDOWN_TICK,
             serde_json::json!({ "remainingSecs": remaining_secs }),
         )
-    }
-}
-
-/// Tray icon: countdown tooltip plus a cancel item, so the timer can be called
-/// off without opening the window (module spec 01).
-mod tray {
-    use std::sync::Arc;
-
-    use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-    use tauri::tray::{TrayIcon, TrayIconBuilder};
-    use tauri::{AppHandle, Emitter, Manager, Runtime};
-
-    use crate::core::{db::Database, settings};
-    use crate::modules::monitor_brightness::{tray_profiles, MonitorBrightnessService};
-    use crate::modules::shutdown_timer::{format_remaining, ShutdownTimer};
-
-    const TRAY_ID: &str = "winknife-tray";
-    const ITEM_SHOW: &str = "show";
-    const ITEM_CANCEL: &str = "cancel-timer";
-    const ITEM_QUIT: &str = "quit";
-    const ITEM_BRIGHTNESS: &str = "brightness-open";
-    const ITEM_BRIGHTNESS_UNDO: &str = "brightness-undo";
-    const BRIGHTNESS_PREFIX: &str = "brightness-profile:";
-
-    fn menu<R: Runtime>(app: &AppHandle<R>, turkish: bool) -> tauri::Result<Menu<R>> {
-        let show = MenuItem::with_id(app, ITEM_SHOW, "Open WinKnife", true, None::<&str>)?;
-        let cancel = MenuItem::with_id(app, ITEM_CANCEL, "Cancel timer", true, None::<&str>)?;
-        let quit = MenuItem::with_id(app, ITEM_QUIT, "Quit", true, None::<&str>)?;
-        let brightness = Submenu::new(app, if turkish { "Parlaklık" } else { "Brightness" }, true)?;
-        let controls = MenuItem::with_id(
-            app,
-            ITEM_BRIGHTNESS,
-            if turkish {
-                "Denetimleri aç"
-            } else {
-                "Open controls"
-            },
-            true,
-            None::<&str>,
-        )?;
-        brightness.append(&controls)?;
-        brightness.append(&PredefinedMenuItem::separator(app)?)?;
-        for (id, en, tr) in [
-            ("game", "Game", "Oyun"),
-            ("reading", "Reading", "Okuma"),
-            ("night", "Night", "Gece"),
-        ] {
-            let item = MenuItem::with_id(
-                app,
-                format!("{BRIGHTNESS_PREFIX}{id}"),
-                if turkish { tr } else { en },
-                true,
-                None::<&str>,
-            )?;
-            brightness.append(&item)?;
-        }
-        if let Some(db) = app.try_state::<Arc<Database>>() {
-            match tray_profiles(&db) {
-                Ok(profiles) => {
-                    for (id, name) in profiles {
-                        let item = MenuItem::with_id(
-                            app,
-                            format!("{BRIGHTNESS_PREFIX}{id}"),
-                            name.replace('&', "&&"),
-                            true,
-                            None::<&str>,
-                        )?;
-                        brightness.append(&item)?;
-                    }
-                }
-                Err(error) => tracing::warn!(%error, "could not load tray display profiles"),
-            }
-        }
-        brightness.append(&PredefinedMenuItem::separator(app)?)?;
-        for id in ["25", "50", "75", "100"] {
-            let label = if turkish {
-                format!("%{id}")
-            } else {
-                format!("{id}%")
-            };
-            let item = MenuItem::with_id(
-                app,
-                format!("{BRIGHTNESS_PREFIX}{id}"),
-                label,
-                true,
-                None::<&str>,
-            )?;
-            brightness.append(&item)?;
-        }
-        let undo = MenuItem::with_id(
-            app,
-            ITEM_BRIGHTNESS_UNDO,
-            if turkish { "Geri al" } else { "Undo" },
-            true,
-            None::<&str>,
-        )?;
-        brightness.append(&undo)?;
-        Menu::with_items(app, &[&show, &cancel, &brightness, &quit])
-    }
-
-    pub(super) fn set_brightness_locale<R: Runtime>(
-        app: &AppHandle<R>,
-        locale: &str,
-    ) -> tauri::Result<()> {
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            tray.set_menu(Some(menu(app, locale == "tr")?))?;
-        }
-        Ok(())
-    }
-
-    /// Build the tray and its menu.
-    pub fn install(app: &AppHandle) -> tauri::Result<()> {
-        TrayIconBuilder::with_id(TRAY_ID)
-            .icon(
-                app.default_window_icon()
-                    .cloned()
-                    .ok_or_else(|| tauri::Error::UnknownPath)?,
-            )
-            .tooltip("WinKnife")
-            .menu(&menu(app, false)?)
-            .show_menu_on_left_click(true)
-            .on_menu_event(handle_menu_event)
-            .build(app)?;
-        Ok(())
-    }
-
-    fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
-        match event.id().as_ref() {
-            ITEM_SHOW => crate::show_main(app),
-            ITEM_CANCEL => cancel_timer(app),
-            ITEM_BRIGHTNESS => {
-                crate::record_launch_route(
-                    app,
-                    &crate::LaunchArgs {
-                        module: Some("monitor-brightness".into()),
-                    },
-                );
-                crate::show_main(app);
-                let _ = app.emit(crate::LAUNCH_NAVIGATE, ());
-            }
-            ITEM_BRIGHTNESS_UNDO => change_brightness(app, None),
-            id if id.starts_with(BRIGHTNESS_PREFIX) => {
-                change_brightness(app, id.strip_prefix(BRIGHTNESS_PREFIX).map(str::to_owned));
-            }
-            ITEM_QUIT => crate::quit_app(app),
-            other => tracing::debug!(item = other, "unhandled tray menu item"),
-        }
-    }
-
-    fn change_brightness(app: &AppHandle, profile: Option<String>) {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let Some(service) = app.try_state::<Arc<MonitorBrightnessService>>() else {
-                return;
-            };
-            let result = if let Some(id) = profile {
-                let Some(db) = app.try_state::<Arc<Database>>() else {
-                    return;
-                };
-                service.apply(&db, &id)
-            } else {
-                service.undo()
-            };
-            if let Err(error) = result {
-                tracing::warn!(%error, "tray display request failed");
-            }
-            let _ = app.emit("monitor-brightness:changed", ());
-        });
-    }
-
-    /// How many times the tray retries clearing the persisted timer before it
-    /// gives up and leaves the countdown running.
-    const CANCEL_ATTEMPTS: u32 = 3;
-
-    /// Cancel from the tray, in the same order the command uses: persistence
-    /// first, memory second.
-    ///
-    /// This used to be `let _ = db.with(...)` *after* `timer.cancel()`, so a
-    /// failed write silently resurrected the shutdown on the next app start —
-    /// and the user, having watched the countdown disappear, had no way to know
-    /// (security review H3). The write is retried, and if it will not go
-    /// through the timer stays armed and the tooltip keeps counting, because a
-    /// visible timer the user can cancel again beats an invisible one that
-    /// comes back.
-    fn cancel_timer(app: &AppHandle) {
-        let Some(db) = crate::managed_database(app) else {
-            tracing::error!("no database is registered; the timer cannot be cancelled safely");
-            return;
-        };
-
-        let mut last = None;
-        for attempt in 1..=CANCEL_ATTEMPTS {
-            match db.with(|conn| settings::clear(conn, settings::KEY_ACTIVE_TIMER)) {
-                Ok(()) => {
-                    if let Some(timer) = app.try_state::<Arc<ShutdownTimer>>() {
-                        timer.cancel();
-                    }
-                    set_tooltip(app, None);
-                    return;
-                }
-                Err(err) => {
-                    tracing::warn!(attempt, error = %err, "clearing the persisted timer failed");
-                    last = Some(err);
-                }
-            }
-        }
-
-        tracing::error!(
-            error = ?last.map(|err| err.to_string()),
-            "could not clear the persisted timer after {CANCEL_ATTEMPTS} attempts; \
-             leaving it armed rather than letting it come back on the next start"
-        );
-    }
-
-    /// Refresh the tooltip. `None` means no timer is armed.
-    pub fn set_tooltip(app: &AppHandle, remaining_secs: Option<i64>) {
-        let Some(tray) = app.tray_by_id(TRAY_ID) else {
-            return;
-        };
-        let text = match remaining_secs {
-            Some(secs) => format!("WinKnife — {} left", format_remaining(secs)),
-            None => "WinKnife".to_owned(),
-        };
-        // Asked every second: only a changed text is worth a call into Explorer.
-        static SHOWN: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-        let Ok(mut shown) = SHOWN.lock() else { return };
-        if *shown == text {
-            return;
-        }
-        shown.clone_from(&text);
-        let _: Result<(), _> = TrayIcon::set_tooltip(&tray, Some(text));
     }
 }
 

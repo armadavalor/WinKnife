@@ -55,6 +55,7 @@ use crate::core::types::{ExecOutcome, ExecReport};
 use crate::modules::apps::{AppsList, AppsService, SignerInfo};
 use crate::modules::archiver;
 use crate::modules::cleaner::{self, CleanerContext, CleanerSummary};
+use crate::modules::displays::{Change, DisplaysService, DisplaysView, Refusal};
 use crate::modules::duplicates::{self, folders, images, DuplicateProgress, DuplicateScan};
 use crate::modules::env_vars::{EnvChange, EnvListing, EnvPreview, EnvVarService};
 use crate::modules::hosts::{HostsBackup, HostsDocument, HostsPreview, HostsService, SaveOutcome};
@@ -3972,15 +3973,99 @@ pub async fn monitor_brightness_profile_undo(
     .await
 }
 
-/// Keep the native brightness menu in the selected interface language.
+/// Keep the tray menu in the selected interface language.
 #[tauri::command]
 pub fn monitor_brightness_tray_locale<R: tauri::Runtime>(
     app: AppHandle<R>,
     locale: String,
 ) -> Result<(), ApiError> {
     guarded("monitor_brightness_tray_locale", || {
-        crate::tray::set_brightness_locale(&app, &locale).map_err(brightness_error)
+        crate::tray::set_locale(&app, &locale).map_err(brightness_error)
     })
+}
+
+/* -------------------------------------------------------------------------
+ * Displays
+ * ---------------------------------------------------------------------- */
+
+fn displays_error(refusal: &Refusal) -> ApiError {
+    tracing::warn!(%refusal, "display request refused");
+    ApiError::new(refusal.code(), refusal.to_string())
+}
+
+/// Connected screens, the mode in effect and the saved presets. Read-only.
+#[tauri::command]
+pub async fn displays_view(
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<DisplaysView, ApiError> {
+    guarded_async("displays_view", async {
+        let (db, service) = (Arc::clone(&db), Arc::clone(&service));
+        tauri::async_runtime::spawn_blocking(move || service.view(&db))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))
+    })
+    .await
+}
+
+/// Change which screens are on. A layout this PC has not shown before asks
+/// "keep it?" and goes back without a yes; the answer says whether it stayed.
+#[tauri::command]
+pub async fn displays_change<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    change: Change,
+) -> Result<bool, ApiError> {
+    guarded_async("displays_change", async {
+        tauri::async_runtime::spawn_blocking(move || crate::tray::change_displays(&app, &change))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))
+    })
+    .await
+}
+
+/// Save the layout in use as a preset.
+#[tauri::command]
+pub async fn displays_preset_save<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    name: String,
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<(), ApiError> {
+    guarded_async("displays_preset_save", async {
+        let (db, service) = (Arc::clone(&db), Arc::clone(&service));
+        tauri::async_runtime::spawn_blocking(move || service.save_preset(&db, &name))
+            .await
+            .map_err(|error| ApiError::new("displays_failed", error.to_string()))?
+            .map_err(|refusal| displays_error(&refusal))?;
+        crate::tray::displays_changed(&app);
+        Ok(())
+    })
+    .await
+}
+
+/// Forget a preset. The screens stay as they are.
+#[tauri::command]
+pub fn displays_preset_delete<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    id: String,
+    db: State<'_, Arc<Database>>,
+    service: State<'_, Arc<DisplaysService>>,
+) -> Result<(), ApiError> {
+    guarded("displays_preset_delete", || {
+        service
+            .delete_preset(&db, &id)
+            .map_err(|refusal| displays_error(&refusal))?;
+        crate::tray::displays_changed(&app);
+        Ok(())
+    })
+}
+
+/// Open Windows' own list of wireless displays.
+#[tauri::command]
+pub fn displays_cast() -> Result<(), ApiError> {
+    guarded("displays_cast", || Ok(crate::tray::open_cast()?))
 }
 
 /* -------------------------------------------------------------------------

@@ -74,6 +74,8 @@ import type {
   MonitorBrightnessRow,
   MonitorCapabilities,
   BrightnessBatch,
+  DisplayChange,
+  DisplaysView,
   BrightnessProfile,
   BrightnessProfiles,
   ShutdownTick,
@@ -160,6 +162,7 @@ export const EVENTS = {
   launchNavigate: "launch:navigate",
   keepAwakeChanged: "keep-awake:changed",
   monitorBrightnessChanged: "monitor-brightness:changed",
+  displaysChanged: "displays:changed",
   repairOutput: "repair:output",
   updateProgress: "update:progress",
   closeRequested: "window:close-requested",
@@ -844,6 +847,34 @@ export function undoBrightnessProfile(): Promise<BrightnessBatch> {
 
 export function setBrightnessTrayLocale(locale: string): Promise<void> {
   return invoke<void>("monitor_brightness_tray_locale", { locale });
+}
+
+/** Connected screens, the mode in effect and the saved presets. */
+export function displaysView(): Promise<DisplaysView> {
+  return invoke<DisplaysView>("displays_view");
+}
+
+/** Change which screens are on. Resolves false when the change was taken back. */
+export function changeDisplays(change: DisplayChange): Promise<boolean> {
+  return invoke<boolean>("displays_change", { change });
+}
+
+export function saveDisplayPreset(name: string): Promise<void> {
+  return invoke<void>("displays_preset_save", { name });
+}
+
+export function deleteDisplayPreset(id: string): Promise<void> {
+  return invoke<void>("displays_preset_delete", { id });
+}
+
+/** Open Windows' own list of wireless displays. */
+export function openWirelessDisplays(): Promise<void> {
+  return invoke<void>("displays_cast");
+}
+
+/** Subscribe to screens connected, removed or rearranged, and preset changes. */
+export function onDisplaysChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen(EVENTS.displaysChanged, () => handler());
 }
 
 /** Subscribe to Windows display topology changes. */

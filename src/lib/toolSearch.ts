@@ -22,6 +22,7 @@ export const TOOL_SYNONYMS: Record<string, readonly string[]> = {
   desktop: ["display", "screen", "monitor", "wallpaper", "taskbar", "brightness", "masaüstü", "ekran"],
   wallpaper: ["background", "animated", "live", "desktop", "duvar kağıdı", "arka plan", "hareketli"],
   "taskbar-style": ["taskbar", "translucent", "transparent", "blur", "acrylic", "görev çubuğu", "saydam"],
+  displays: ["display", "screen", "monitor", "cast", "project", "win+p", "extend", "duplicate", "mirror", "second screen", "miracast", "ekran", "yansıt", "genişlet", "yinele", "ikinci ekran", "kablosuz"],
   "monitor-brightness": ["display", "screen", "monitor", "dim", "ddc", "contrast", "parlaklık", "ekran", "kontrast"],
   cleaner: ["junk", "temp", "disk cleaner", "clean-up", "cache", "çöp", "temizlik", "önbellek"],
   treemap: ["disk map", "space", "usage", "drive", "disk haritası", "alan", "sürücü"],
