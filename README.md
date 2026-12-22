@@ -19,7 +19,7 @@ Every finding comes with a reason. Every removal goes to quarantine first.
 
 </div>
 
-**Status:** twenty-one tools; current release v0.6.0. Interface in English and Turkish.
+**Status:** twenty-six tools; current release v0.7.0. Interface in English and Turkish.
 
 | Tool | What works |
 | --- | --- |
@@ -44,6 +44,11 @@ Every finding comes with a reason. Every removal goes to quarantine first.
 | Network | Which process listens on or talks to which port; DNS cache flush. Read-only otherwise. |
 | Repair Kit | Windows' own SFC and DISM checks, one click each; the exact command is shown first. Also network stack and Windows Update resets. |
 | DNS switcher | Pick a DNS provider per network adapter; the previous setting is saved and can be restored. |
+| Displays | The Windows + P choices, a switch for every screen and saved layouts; also in the tray menu. An unfamiliar layout is undone after 15 seconds unless you keep it. |
+| Monitor brightness | Brightness per display or together, profiles, contrast where the display supports it. |
+| Taskbar style | Clear, solid, blurred or acrylic taskbar; the Windows look returns when it is off or the app exits. |
+| Live wallpaper | Built-in scene, your own videos or HTML folders, Wallpaper Engine video and web projects. Runs offline and pauses when covered. |
+| Sticky notes | Notes on the desktop with formatting, checklists, sums and reminders; stored only on this PC. |
 
 ## Safety and privacy
 

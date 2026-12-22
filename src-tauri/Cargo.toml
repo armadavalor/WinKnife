@@ -1,6 +1,6 @@
 [package]
 name = "winknife"
-version = "0.6.0"
+version = "0.7.0"
 description = "Modular Windows utility: analyze first, never delete without consent, quarantine before removal."
 authors = ["WinKnife contributors"]
 license = "MIT"

@@ -19,7 +19,7 @@ Her bulgunun bir nedeni vardır. Kaldırılan her dosya önce karantinaya alın�
 
 </div>
 
-**Durum:** Yirmi araç uygulanmış durumda; güncel sürüm v0.5.0. Arayüz İngilizce ve Türkçe.
+**Durum:** Yirmi altı araç uygulanmış durumda; güncel sürüm v0.7.0. Arayüz İngilizce ve Türkçe.
 
 | Araç | İşlev |
 | --- | --- |
@@ -42,7 +42,13 @@ Her bulgunun bir nedeni vardır. Kaldırılan her dosya önce karantinaya alın�
 | Zamanlı tarama | Uygulama açıkken salt okunur temizleyici taramasını zamanında çalıştırır; otomatik karantina varsayılan olarak kapalı. |
 | Ortam değişkenleri | Kullanıcı ve sistem değişkenlerini listeler; kullanıcı değişkenlerini fark önizlemesi ve Geri al ile düzenler. |
 | Ağ | Hangi işlemin hangi portu dinlediği ya da kullandığı; DNS önbelleğini temizleme. Gerisi salt okunur. |
-| Onarım kiti | Windows'un kendi SFC ve DISM denetimleri, her biri tek tıkla; tam komut önce gösterilir. |
+| Onarım kiti | Windows'un kendi SFC ve DISM denetimleri, her biri tek tıkla; tam komut önce gösterilir. Ağ yığını ve Windows Update sıfırlama da var. |
+| DNS değiştirici | Ağ bağdaştırıcısı başına DNS sağlayıcısı seçer; önceki ayar saklanır ve geri konabilir. |
+| Ekranlar | Windows + P seçenekleri, her ekran için aç/kapa ve kayıtlı düzenler; tepsi menüsünde de var. Tanımadığı düzen, onaylamazsan 15 saniyede geri alınır. |
+| Ekran parlaklığı | Ekranları tek tek ya da birlikte ayarlar; profiller ve destekleyen ekranlarda kontrast. |
+| Görev çubuğu stili | Saydam, düz renk, bulanık ya da akrilik görev çubuğu; kapatınca ya da uygulamadan çıkınca Windows görünümü döner. |
+| Canlı duvar kağıdı | Hazır sahne, kendi videoların ya da HTML klasörlerin, Wallpaper Engine video ve web projeleri. Çevrimdışı çalışır, üstü kapanınca duraklar. |
+| Yapışkan notlar | Masaüstünde biçimli notlar, listeler, hesaplar ve hatırlatıcılar; yalnız bu bilgisayarda saklanır. |
 
 ## Güvenlik ve gizlilik
 
