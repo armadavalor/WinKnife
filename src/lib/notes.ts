@@ -1,6 +1,6 @@
 /**
- * What a sticky note does with its text: checklists and sums. The text itself
- * stays plain, so a note pastes anywhere the way it looks.
+ * What a sticky note does with its text: checklists, sums and formatting. The
+ * text itself stays plain; formatting is a list of ranges beside it.
  *
  * Kept free of Svelte and `$lib` imports so `node --test` can run it directly.
  */
@@ -86,7 +86,7 @@ export interface TextEdit {
 }
 
 function lineAt(text: string, position: number): { start: number; end: number; line: string } {
-  const start = text.lastIndexOf("\n", position - 1) + 1;
+  const start = position === 0 ? 0 : text.lastIndexOf("\n", position - 1) + 1;
   const next = text.indexOf("\n", position);
   const end = next === -1 ? text.length : next;
   return { start, end, line: text.slice(start, end) };
@@ -102,15 +102,6 @@ export function toggleLine(text: string, position: number): TextEdit {
   }
   const at = start + box[1].length;
   return { start: at, end: at + 1, insert: box[2] === DONE ? OPEN : DONE, caret: position };
-}
-
-/** The box a click at `position` landed on, if it did. */
-export function boxAt(text: string, position: number): boolean {
-  const { start, line } = lineAt(text, position);
-  const box = CHECKBOX.exec(line);
-  if (!box) return false;
-  const at = start + box[1].length;
-  return position === at || position === at + 1;
 }
 
 /** Enter inside a list starts the next task; on an empty task it ends the list. */
@@ -130,6 +121,110 @@ export function typedBox(text: string, position: number): TextEdit | null {
   if (!typed) return null;
   const at = start + /^\s*/.exec(typed[1])![0].length;
   return { start: at, end: position, insert: `${typed[2].trim() ? DONE : OPEN} `, caret: at + 2 };
+}
+
+/* -------------------------------------------------------------------------
+ * Formatting
+ * ---------------------------------------------------------------------- */
+
+/** Colours by name, for light and for dark paper: readable on every paper. */
+export const INKS = {
+  red: ["#a31515", "#ff9d94"],
+  orange: ["#7f3f00", "#ffb870"],
+  green: ["#17572a", "#8fd99a"],
+  blue: ["#174291", "#9cc3ff"],
+  purple: ["#6a2596", "#d8b4ff"],
+} as const;
+
+export const HIGHLIGHTS = {
+  yellow: ["#ffd60a", "#6b5600"],
+  orange: ["#ffb14a", "#7d4212"],
+  green: ["#8fdc6f", "#1f6236"],
+  blue: ["#7cc4ff", "#235089"],
+  pink: ["#ff9ec4", "#84305a"],
+} as const;
+
+/** Line spacing of single lines, next to the spacing of the whole note. */
+export const SPACINGS = ["tight", "wide", "wider"] as const;
+
+export type MarkKind = "bold" | "heading" | "ink" | "highlight" | "spacing";
+
+/** Part of the text with a look; ranges of one kind never overlap. */
+export interface Mark {
+  from: number;
+  to: number;
+  kind: MarkKind;
+  /** A name from the lists above; `on` where there is nothing to choose. */
+  value: string;
+}
+
+/** Whether a kind formats whole lines. */
+export function isLineMark(kind: MarkKind): boolean {
+  return kind === "heading" || kind === "spacing";
+}
+
+/** Give `from`..`to` a look of one kind, or take it away with null. */
+export function setMark(marks: readonly Mark[], from: number, to: number, kind: MarkKind, value: string | null): Mark[] {
+  const next = marks.flatMap((mark) =>
+    mark.kind !== kind || mark.to <= from || mark.from >= to
+      ? [mark]
+      : [{ ...mark, to: from }, { ...mark, from: to }].filter((part) => part.from < part.to),
+  );
+  if (value !== null && from < to) next.push({ from, to, kind, value });
+  return joined(next);
+}
+
+/** Ranges that touch and look the same become one. */
+function joined(marks: Mark[]): Mark[] {
+  const result: Mark[] = [];
+  for (const mark of marks.sort((a, b) => a.kind.localeCompare(b.kind) || a.from - b.from)) {
+    const last = result.at(-1);
+    if (last && last.kind === mark.kind && last.value === mark.value && last.to >= mark.from) {
+      result[result.length - 1] = { ...last, to: Math.max(last.to, mark.to) };
+    } else result.push(mark);
+  }
+  return result;
+}
+
+/** The look all of `from`..`to` has in common, apart from blanks; else null. */
+export function markOver(text: string, marks: readonly Mark[], from: number, to: number, kind: MarkKind): string | null {
+  const over = marks.filter((mark) => mark.kind === kind && mark.from < to && mark.to > from).sort((a, b) => a.from - b.from);
+  if (over.length === 0 || over.some((mark) => mark.value !== over[0].value)) return null;
+  let at = from;
+  for (const mark of [...over, { from: to, to }]) {
+    if (text.slice(at, mark.from).trim() !== "") return null;
+    at = mark.to;
+  }
+  return over[0].value;
+}
+
+/**
+ * Move ranges along with an edit. Letters typed right behind a range join it, a
+ * blank ends it: correcting the last word keeps its look, writing on does not
+ * spread it. With `text`, the edited text, line formats cover whole lines again.
+ */
+export function mapMarks(
+  marks: readonly Mark[],
+  changes: { mapPos(position: number, side: number): number },
+  text?: string,
+): Mark[] {
+  const moved = marks.flatMap((mark) => {
+    let from = changes.mapPos(mark.from, 1);
+    let to = changes.mapPos(mark.to, -1);
+    if (from >= to) return [];
+    if (text !== undefined) {
+      to += /^\S*/.exec(text.slice(to, changes.mapPos(mark.to, 1)))![0].length;
+      if (isLineMark(mark.kind)) {
+        from = lineAt(text, from).start;
+        to = lineAt(text, to).end;
+      }
+    }
+    return [{ ...mark, from, to }];
+  });
+  // Joining lines can bring two line formats together; the first one wins.
+  return moved
+    .filter((mark) => isLineMark(mark.kind))
+    .reduceRight((kept, mark) => setMark(kept, mark.from, mark.to, mark.kind, mark.value), joined(moved.filter((mark) => !isLineMark(mark.kind))));
 }
 
 /* -------------------------------------------------------------------------

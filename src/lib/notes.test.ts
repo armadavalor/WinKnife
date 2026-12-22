@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { boxAt, calculate, colorsOf, enter, progress, readLines, sumOf, toggleLine, typedBox, type TextEdit } from "./notes.ts";
+import { calculate, colorsOf, enter, mapMarks, markOver, progress, readLines, setMark, sumOf, toggleLine, typedBox, type Mark, type TextEdit } from "./notes.ts";
 
 const apply = (text: string, edit: TextEdit | null) => {
   assert.ok(edit);
@@ -46,8 +46,7 @@ test("a click or shortcut ticks, unticks and creates tasks", () => {
   assert.equal(apply("☐ milk\n☐ bread", toggleLine("☐ milk\n☐ bread", 9)), "☐ milk\n☑ bread");
   assert.equal(apply("☑ milk", toggleLine("☑ milk", 0)), "☐ milk");
   assert.equal(apply("a\n  milk", toggleLine("a\n  milk", 5)), "a\n  ☐ milk");
-  assert.ok(boxAt("x\n☐ milk", 2) && boxAt("x\n☐ milk", 3));
-  assert.ok(!boxAt("x\n☐ milk", 4) && !boxAt("milk", 0));
+  assert.equal(apply("\nmilk", toggleLine("\nmilk", 0)), "☐ \nmilk", "the empty first line, not the second");
 });
 
 test("enter continues a list and leaves it on an empty task", () => {
@@ -74,4 +73,56 @@ test("text stays readable on any background unless a colour was chosen for it", 
   assert.deepEqual(colors("#ffeb3b"), { paper: "#ffeb3b", ink: "#1b1a17", dark: false });
   assert.deepEqual(colors("#0000ff"), { paper: "#0000ff", ink: "#f7f5f0", dark: true });
   assert.equal(colors("#ffeb3b", "#c00000").ink, "#c00000");
+});
+
+/** Replaces `from`..`to` by `insert`, and moves positions as CodeMirror does. */
+const edit = (marks: readonly Mark[], text: string, from: number, to: number, insert: string) => {
+  const mapPos = (at: number, side: number) => {
+    if (at < from || (at === from && (to > from || side < 0))) return at;
+    if (at >= to) return at + insert.length - (to - from);
+    return side < 0 ? from : from + insert.length;
+  };
+  const next = text.slice(0, from) + insert + text.slice(to);
+  return { text: next, marks: mapMarks(marks, { mapPos }, next) };
+};
+const looks = (marks: readonly Mark[]) => marks.map((mark) => `${mark.kind}:${mark.value} ${mark.from}-${mark.to}`);
+
+test("formatting replaces its own kind only, and equal neighbours join", () => {
+  let marks = setMark([], 0, 10, "ink", "red");
+  marks = setMark(marks, 0, 4, "bold", "on");
+  marks = setMark(marks, 4, 6, "ink", "blue");
+  assert.deepEqual(looks(marks), ["bold:on 0-4", "ink:red 0-4", "ink:blue 4-6", "ink:red 6-10"]);
+  assert.deepEqual(looks(setMark(marks, 4, 6, "ink", "red")), ["bold:on 0-4", "ink:red 0-10"]);
+  assert.deepEqual(looks(setMark(marks, 0, 10, "ink", null)), ["bold:on 0-4"]);
+  assert.deepEqual(setMark([], 3, 3, "bold", "on"), []);
+});
+
+test("a look counts for a selection only when all its words have it", () => {
+  const text = "one two\nthree";
+  const marks = setMark(setMark([], 0, 3, "bold", "on"), 4, 7, "bold", "on");
+  assert.equal(markOver(text, marks, 0, 8, "bold"), "on");
+  assert.equal(markOver(text, marks, 0, 9, "bold"), null);
+  assert.equal(markOver(text, setMark(marks, 4, 7, "ink", "red"), 0, 7, "ink"), null);
+  assert.equal(markOver(text, [], 0, 3, "bold"), null);
+});
+
+test("formatting follows the words through edits", () => {
+  const bold = setMark([], 4, 7, "bold", "on");
+  assert.deepEqual(looks(edit(bold, "one two", 0, 0, "x ").marks), ["bold:on 6-9"]);
+  assert.deepEqual(looks(edit(bold, "one two", 4, 4, "x").marks), ["bold:on 5-8"], "typed in front");
+  assert.deepEqual(looks(edit(bold, "one two", 7, 7, "s").marks), ["bold:on 4-8"], "the word goes on");
+  assert.deepEqual(looks(edit(bold, "one two", 7, 7, " and").marks), ["bold:on 4-7"], "a new word");
+  assert.deepEqual(looks(edit(bold, "one two", 4, 7, "2").marks), ["bold:on 4-5"], "replaced");
+  assert.deepEqual(looks(edit(bold, "one two", 2, 7, "").marks), []);
+});
+
+test("a heading stays on its lines", () => {
+  const heading = setMark([], 0, 5, "heading", "on");
+  const below = edit(heading, "Title", 5, 5, "\n");
+  assert.deepEqual(looks(edit(below.marks, below.text, 6, 6, "text").marks), ["heading:on 0-5"], "not the line below");
+  assert.deepEqual(looks(edit(heading, "Title", 0, 0, "\n").marks), ["heading:on 1-6"]);
+  assert.deepEqual(looks(edit(heading, "Title", 0, 0, "A ").marks), ["heading:on 0-7"], "typed in front");
+  assert.deepEqual(looks(edit(heading, "Title\ntext", 5, 6, " ").marks), ["heading:on 0-10"], "lines joined");
+  const two = setMark(setMark([], 0, 1, "spacing", "wide"), 2, 3, "spacing", "tight");
+  assert.deepEqual(looks(edit(two, "a\nb", 1, 2, "").marks), ["spacing:wide 0-2"]);
 });

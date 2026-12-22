@@ -21,9 +21,10 @@ const KEY_PREFIX: &str = "note.";
 const IMAGE_PREFIX: &str = "note-image.";
 /// Characters of base64; the page scales pictures to far less.
 const MAX_IMAGE: usize = 8 * 1024 * 1024;
-/// About 20 pages; a note is not a document. Mirrored in `NoteEditor.svelte`.
+/// About 20 pages; a note is not a document. Mirrored in `note-editor.ts`.
 const MAX_TEXT_CHARS: usize = 60_000;
 const MAX_NOTES: usize = 500;
+const MAX_MARKS: usize = 10_000;
 
 /// Sidebar entry for sticky notes.
 #[derive(Default)]
@@ -70,11 +71,41 @@ pub(crate) enum Layer {
     Desktop,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum MarkKind {
+    Bold,
+    Heading,
+    Ink,
+    Highlight,
+    Spacing,
+}
+
+/// Formatting of a part of the text, which itself stays plain. Only the note's
+/// page reads the positions; they count UTF-16 units.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct Mark {
+    from: u32,
+    to: u32,
+    kind: MarkKind,
+    /// A name that ends up in a CSS class, such as a colour.
+    value: String,
+}
+
+impl Mark {
+    fn is_valid(&self) -> bool {
+        self.from < self.to
+            && (1..=16).contains(&self.value.len())
+            && self.value.bytes().all(|b| b.is_ascii_lowercase())
+    }
+}
+
 /// The part a note's own window edits. Times are Unix milliseconds.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Content {
     pub(crate) text: String,
+    marks: Vec<Mark>,
     pub(crate) paper: Paper,
     pub(crate) layer: Layer,
     /// Rolled up to its title.
@@ -294,15 +325,18 @@ impl NotesService {
         Some(note)
     }
 
-    /// Take over what the note's window shows. `false` when it is too long or
-    /// the note is gone. The window can be a moment behind: a reminder time that
+    /// Take over what the note's window shows. `false` when it is out of bounds
+    /// or the note is gone. The window can be a moment behind: a reminder time that
     /// has passed was sent before [`Self::ring`] and must not bring it back.
     pub(crate) fn edit(&self, id: &str, content: Content, now: i64) -> bool {
-        if content.text.chars().count() > MAX_TEXT_CHARS {
+        if content.text.chars().count() > MAX_TEXT_CHARS
+            || content.marks.len() > MAX_MARKS
+            || !content.marks.iter().all(Mark::is_valid)
+        {
             return false;
         }
         self.change(id, |note| {
-            if note.content.text != content.text {
+            if note.content.text != content.text || note.content.marks != content.marks {
                 note.updated_at = now;
             }
             note.written |= !content.text.trim().is_empty();
@@ -644,6 +678,32 @@ mod tests {
         service.delete(&id);
         service.flush(&db).unwrap();
         assert_eq!(service.image(&db, &id).unwrap(), None);
+    }
+
+    #[test]
+    fn formatting_is_kept_beside_the_text_and_old_notes_have_none() {
+        let db = database();
+        let old = r#"{"text":"plain","paper":"sky","open":true}"#;
+        db.with(|conn| settings::set_raw(conn, "note.old", old)).unwrap();
+        let service = NotesService::load(&db);
+        assert!(service.get("old").unwrap().content.marks.is_empty());
+
+        let mark = |value: &str| Mark {
+            from: 0,
+            to: 5,
+            kind: MarkKind::Highlight,
+            value: value.into(),
+        };
+        let marked = |value| Content {
+            marks: vec![mark(value)],
+            ..text("plain")
+        };
+        assert!(!service.edit("old", marked("x y\""), 2));
+        assert!(service.edit("old", marked("yellow"), 3));
+        service.flush(&db).unwrap();
+        let note = NotesService::load(&db).get("old").unwrap();
+        assert_eq!(note.content, marked("yellow"));
+        assert_eq!(note.updated_at, 3);
     }
 
     #[test]
