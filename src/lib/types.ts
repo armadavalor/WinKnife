@@ -8,6 +8,8 @@
  * these interfaces describe.
  */
 
+import type { Mark } from "$lib/notes";
+
 /* -------------------------------------------------------------------------
  * core/error.rs
  * ---------------------------------------------------------------------- */
@@ -1040,6 +1042,8 @@ export type NoteLayer = "normal" | "top" | "desktop";
 /** The part of a sticky note its own window edits. Times are Unix milliseconds. */
 export interface NoteContent {
   text: string;
+  /** Formatting; positions count UTF-16 units, as JavaScript does. */
+  marks: Mark[];
   paper: "straw" | "shell" | "sage" | "sky" | "lilac" | "ink";
   layer: NoteLayer;
   /** Rolled up to its title. */
