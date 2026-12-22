@@ -54,8 +54,11 @@ pub(crate) trait DisplayControl: Send + Sync {
     /// The Windows + P choice in effect, when Windows can tell.
     fn topology(&self) -> Option<Topology>;
     fn set_topology(&self, topology: Topology) -> Result<(), String>;
-    /// Turn exactly these screens on. Checked by Windows before anything changes.
+    /// Turn exactly these screens on, for now. Checked by Windows before
+    /// anything changes.
     fn apply(&self, layout: &Layout) -> Result<(), String>;
+    /// Make the layout in use the one Windows returns to after a restart.
+    fn save(&self) -> Result<(), String>;
 }
 
 pub(crate) struct SystemDisplays;
@@ -103,6 +106,16 @@ impl DisplayControl for SystemDisplays {
             let _ = layout;
             Err("display switching is unavailable on this platform".into())
         }
+    }
+
+    fn save(&self) -> Result<(), String> {
+        armed()?;
+        #[cfg(windows)]
+        {
+            windows_config::save()
+        }
+        #[cfg(not(windows))]
+        Err("display switching is unavailable on this platform".into())
     }
 }
 

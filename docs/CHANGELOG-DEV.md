@@ -3089,7 +3089,9 @@ The per-second tick reads a cached config, and the WAL is truncated to 8 MiB.
 
 **Displays** (`modules/displays.rs`, `core/platform/displays/`). Layouts go through
 `SetDisplayConfig`, always validated first. A layout that has never been kept on
-this machine asks in a native dialog for 15 s and is reverted without an answer;
+this machine, or one that turns off every screen now on, asks in a native dialog
+for 15 s and is reverted without an answer. It is written to Windows' own database
+only after that, so a restart in between brings the old layout back;
 the previous layout is stored before the change, so Undo survives a restart. The
 tray menu moved from `lib.rs` to `tray.rs` and is localised.
 
@@ -3106,5 +3108,9 @@ not load it.
   takes the main window and the notes together; the texts are kept in Rust.
 - tao's `always_on_bottom` refuses any raise, which hid due reminders. Notes on
   the desktop are sent to the back with `SetWindowPos` instead.
-- Not exercised on real hardware: switching a screen off (validation only).
+- Alt+F4 asks the page to save and close itself; a second one closes the window
+  without it. Only moves the user makes are stored, so notes return to their
+  screen when it comes back.
+- Not exercised on real hardware: switching a screen off (validation only), and
+  two graphics adapters (unit test only).
 - Deferred: snapping, syncing and pictures in notes.

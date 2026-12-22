@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tauri::window::Color;
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Runtime, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    WebviewWindowBuilder, WindowEvent, webview::NewWindowResponse,
 };
 
 use crate::core::platform::foreground;
@@ -23,6 +23,8 @@ const HEADER: f64 = 36.0;
 const LIST_CHANGED: &str = "notes:changed";
 /// Tells a note's window that Rust changed the note.
 const NOTE_CHANGED: &str = "note:changed";
+/// Asks a note's window to save and close itself.
+const NOTE_CLOSE: &str = "note:close";
 
 pub(crate) fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -188,8 +190,15 @@ fn build<R: Runtime>(
     // Text dragged from another app drops into the page.
     .disable_drag_drop_handler()
     .additional_browser_args(crate::BROWSER_ARGS)
+    // A dropped link or file must not replace the note.
+    .on_navigation(|url| url.path() == "/note" && matches!(url.host_str(), Some("tauri.localhost" | "localhost")))
+    .on_new_window(|_, _| NewWindowResponse::Deny)
     .build()?;
-    window.set_position(place(app, note))?;
+    let position = place(app, note);
+    window.set_position(position)?;
+    if let (None, Some(notes)) = (note.position, service(app)) {
+        notes.set_position(&note.id, (position.x, position.y));
+    }
     window.show()?;
     if on_desktop(content) {
         foreground::send_to_back(window.hwnd()?);
@@ -204,12 +213,26 @@ fn build<R: Runtime>(
 fn handle_event<R: Runtime>(app: &AppHandle<R>, id: &str, event: &WindowEvent) {
     let Some(notes) = service(app) else { return };
     match event {
-        // Alt+F4; the window goes on to close itself.
-        WindowEvent::CloseRequested { .. } => {
-            notes.close(id);
-            list_changed(app);
+        // Alt+F4. The page may hold text it has not sent yet, so it closes
+        // itself; asked twice, the window goes without it.
+        WindowEvent::CloseRequested { api, .. } => {
+            if notes.first_close_request(id) {
+                api.prevent_close();
+                let _ = app.emit_to(format!("{LABEL_PREFIX}{id}"), NOTE_CLOSE, ());
+            } else {
+                notes.close(id);
+                list_changed(app);
+            }
         }
-        WindowEvent::Moved(position) => notes.set_position(id, (position.x, position.y)),
+        // Only the user's own moves count, made with the note in front. Windows
+        // and `keep_on_screen` also move notes when a screen goes away, and
+        // those return to their place with the screen.
+        WindowEvent::Moved(position) => {
+            let handle = window(app, id).and_then(|window| window.hwnd().ok());
+            if handle.is_some_and(foreground::is_front) {
+                notes.set_position(id, (position.x, position.y));
+            }
+        }
         WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
             if let Some(scale) = window(app, id).and_then(|window| window.scale_factor().ok()) {
                 let size = size.to_logical::<u32>(scale);
@@ -281,16 +304,27 @@ fn place<R: Runtime>(app: &AppHandle<R>, note: &Note) -> PhysicalPosition<i32> {
         .into()
 }
 
-/// Move notes back into reach after a screen was turned off or unplugged.
+/// Move notes back into reach after a screen was turned off or unplugged, and
+/// back to their own place once it returns.
 pub(crate) fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
     on_main(app, |app| {
+        let monitors = app.available_monitors().unwrap_or_default();
+        let areas: Vec<Area> = monitors.iter().map(area).collect();
         for note in open_notes(app) {
             let Some(window) = window(app, &note.id) else {
                 continue;
             };
-            let position = place(app, &note);
-            if note.position != Some((position.x, position.y)) {
-                let _ = window.set_position(position);
+            let (Ok(now), Ok(size), Ok(scale)) =
+                (window.outer_position(), window.outer_size(), window.scale_factor())
+            else {
+                continue;
+            };
+            let place = place(app, &note);
+            let home = note.position == Some((place.x, place.y));
+            let header = (HEADER * scale).round() as i32;
+            let in_reach = reachable((now.x, now.y), size.width.cast_signed(), header, &areas);
+            if place != now && (home || !in_reach) {
+                let _ = window.set_position(place);
             }
         }
     });
@@ -303,7 +337,7 @@ pub(crate) fn edit<R: Runtime>(app: &AppHandle<R>, id: &str, content: Content) -
         return false;
     };
     let Some(Note { content: old, .. }) = notes.get(id) else {
-        return true;
+        return false;
     };
     if !notes.edit(id, content.clone(), now()) {
         return false;

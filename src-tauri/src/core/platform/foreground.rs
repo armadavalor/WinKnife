@@ -5,7 +5,7 @@ pub(crate) fn app_name(path: &std::path::Path) -> Option<String> {
     Some(path.file_stem()?.to_string_lossy().to_lowercase())
 }
 
-pub(crate) use sys::{front_app, open_apps, raise, send_to_back, set_visible};
+pub(crate) use sys::{front_app, is_front, open_apps, raise, send_to_back, set_visible};
 
 mod sys {
     use windows::core::BOOL;
@@ -37,6 +37,11 @@ mod sys {
     pub(crate) fn front_app() -> Option<String> {
         // SAFETY: no arguments; a null window has no owner.
         owner(unsafe { GetForegroundWindow() })
+    }
+
+    pub(crate) fn is_front(window: HWND) -> bool {
+        // SAFETY: no arguments, only compared.
+        window == unsafe { GetForegroundWindow() }
     }
 
     /// Apps with a window on the taskbar, the most recently used first.

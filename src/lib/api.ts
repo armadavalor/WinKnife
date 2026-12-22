@@ -167,6 +167,7 @@ export const EVENTS = {
   displaysChanged: "displays:changed",
   notesChanged: "notes:changed",
   noteChanged: "note:changed",
+  noteClose: "note:close",
   repairOutput: "repair:output",
   updateProgress: "update:progress",
   closeRequested: "window:close-requested",
@@ -910,6 +911,11 @@ export function noteApps(): Promise<string[]> {
 
 export function onNoteChanged(handler: (note: Note) => void): Promise<UnlistenFn> {
   return getCurrentWebview().listen<Note>(EVENTS.noteChanged, (event) => handler(event.payload));
+}
+
+/** The window was asked to close, by Alt+F4 for example. */
+export function onNoteClose(handler: () => void): Promise<UnlistenFn> {
+  return getCurrentWebview().listen(EVENTS.noteClose, () => handler());
 }
 
 /** Connected screens, the mode in effect and the saved presets. */

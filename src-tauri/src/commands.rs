@@ -2168,6 +2168,8 @@ pub async fn update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), ApiErro
         let update = app
             .updater_builder()
             .on_before_exit(move || {
+                // The installer ends the process without `RunEvent::Exit`.
+                note_window::flush(&before_exit);
                 if let Some(taskbar) = before_exit.try_state::<TaskbarStyle>() {
                     taskbar.pause_for_installer();
                     installer_paused.store(true, Ordering::Relaxed);
@@ -4175,7 +4177,10 @@ pub async fn note_edit<R: tauri::Runtime>(
         if note_window::edit(&app, &own_note(&window)?, content) {
             return Ok(());
         }
-        Err(ApiError::new("notes_too_long", "This note is too long."))
+        Err(ApiError::new(
+            "notes_too_long",
+            "This note is gone or too long.",
+        ))
     })
     .await
 }

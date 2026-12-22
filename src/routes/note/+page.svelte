@@ -10,22 +10,23 @@
   import { onMount, tick } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
 
-  import { noteApps, noteClose, noteEdit, noteGet, noteNew, noteTrash, onNoteChanged } from "$lib/api";
+  import { noteApps, noteClose, noteEdit, noteGet, noteNew, noteTrash, onNoteChanged, onNoteClose } from "$lib/api";
   import Icon from "$lib/components/Icon.svelte";
   import { t } from "$lib/i18n";
   import { boxAt, enter, PAPERS, progress, readLines, toggleLine, typedBox, type Paper, type TextEdit } from "$lib/notes";
-  import { locale } from "$lib/stores/locale.svelte";
+  import { LOCALE_KEY, locale } from "$lib/stores/locale.svelte";
   import type { NoteContent, NoteLayer } from "$lib/types";
 
   const LAYERS: readonly NoteLayer[] = ["normal", "top", "desktop"];
   /** Mirrored in `modules/notes.rs`. */
   const MAX_TEXT = 60_000;
-  const SAVE_DELAY = 300;
+  const SAVE_DELAY = 400;
 
   let note = $state<NoteContent | null>(null);
   let menu = $state(false);
   let apps = $state<string[]>([]);
   let failed = $state(false);
+  let past = $state(false);
   let editor = $state<HTMLTextAreaElement>();
 
   const colors = $derived(PAPERS[note?.paper ?? "straw"]);
@@ -46,12 +47,14 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();
 
+  /** With a delay, at most one save per delay, also during steady typing. */
   function save(delay = 0): Promise<void> {
-    clearTimeout(timer);
     if (delay > 0) {
-      timer = setTimeout(() => void save(), delay);
+      timer ??= setTimeout(() => void save(), delay);
       return saving;
     }
+    clearTimeout(timer);
+    timer = undefined;
     saving = saving.then(async () => {
       if (!note) return;
       try {
@@ -157,9 +160,12 @@
     set({ remindAt: time.getTime(), due: false });
   }
 
+  /** On leaving the field: while it is typed, half a date is a date too. */
   function remindAt(value: string) {
     const time = new Date(value).getTime();
-    if (Number.isFinite(time)) set({ remindAt: time, due: false });
+    if (!note || !Number.isFinite(time) || (note.remindAt && value === localInput(note.remindAt))) return;
+    past = time <= Date.now();
+    if (!past) set({ remindAt: time, due: false });
   }
 
   /** What `datetime-local` wants: local time without a zone. */
@@ -171,7 +177,7 @@
   async function leave(action: () => Promise<void>) {
     await save();
     // Nothing typed may be lost to a failed save.
-    if (!failed) await action().catch(() => (failed = true));
+    if (!note || !failed) await action().catch(() => (failed = true));
   }
 
   onMount(() => {
@@ -190,11 +196,19 @@
       menu = false;
       unfoldDue();
     });
+    const closing = onNoteClose(() => void leave(noteClose));
     const flush = () => void save();
+    // The language is chosen in the main window; labels and numbers follow it.
+    const relabel = (event: StorageEvent) => {
+      if (event.key === LOCALE_KEY) void save().then(() => failed || location.reload());
+    };
     window.addEventListener("blur", flush);
+    window.addEventListener("storage", relabel);
     return () => {
       window.removeEventListener("blur", flush);
+      window.removeEventListener("storage", relabel);
       void listening.then((stop) => stop());
+      void closing.then((stop) => stop());
     };
   });
 
@@ -289,7 +303,8 @@
               aria-label={t("notes.reminderTime")}
               min={localInput(Date.now())}
               value={note.remindAt ? localInput(note.remindAt) : ""}
-              onchange={(event) => remindAt(event.currentTarget.value)}
+              onblur={(event) => remindAt(event.currentTarget.value)}
+              onkeydown={(event) => event.key === "Enter" && remindAt(event.currentTarget.value)}
             />
             {#if note.remindAt}
               <button type="button" class={button} aria-label={t("notes.reminderClear")} onclick={() => set({ remindAt: null })}>
@@ -297,6 +312,7 @@
               </button>
             {/if}
           </div>
+          {#if past}<p role="alert" class="font-semibold">{t("notes.past")}</p>{/if}
         </div>
 
         <div class="flex flex-col gap-1.5" role="group" aria-label={t("notes.layer")}>

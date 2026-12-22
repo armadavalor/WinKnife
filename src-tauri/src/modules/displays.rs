@@ -1,9 +1,10 @@
 //! Screens on, off, mirrored or extended, saved layouts, and one-step undo.
 //!
 //! The same choices as Windows + P plus what it lacks: turning off one screen
-//! and named layouts. A layout this PC has not shown before must be confirmed
-//! within a few seconds or the previous one returns, so a dark screen never
-//! needs a restart to fix.
+//! and named layouts. A change the user may not be able to see (a layout this
+//! PC has not shown before, or one that keeps no screen that is on now) must be
+//! confirmed within a few seconds or the previous one returns, so a dark screen
+//! never needs a restart to fix. Windows remembers a layout only once it stays.
 
 use std::sync::{Arc, Mutex};
 
@@ -232,7 +233,8 @@ impl DisplaysService {
     }
 
     /// Make a change. `keep` is asked once the new layout is on screen, unless
-    /// this PC has shown it before; answering no puts the old one back.
+    /// this PC has shown it before and a screen that was on stays on; answering
+    /// no puts the old one back.
     /// Returns whether the change stayed.
     pub(crate) fn change(
         &self,
@@ -283,16 +285,20 @@ impl DisplaysService {
             }
         }
         // An unreadable result counts as a new layout, so it gets the question.
-        let after = self.platform.outputs().map(|outputs| signature(&placed(&outputs))).unwrap_or_default();
+        let shown = self.platform.outputs().map(|outputs| placed(&outputs)).unwrap_or_default();
+        let after = signature(&shown);
         let old = signature(&before);
         if after == old {
             return Ok(true);
         }
-        if !saved.seen.contains(&after) && !keep() {
+        let stays_on = shown.iter().any(|(id, _)| before.iter().any(|(other, _)| other == id));
+        if !(stays_on && saved.seen.contains(&after)) && !keep() {
             self.platform.apply(&wanted(before))
                 .or_else(|_| self.platform.set_topology(Topology::Extend))?;
+            self.save_layout();
             return Ok(false);
         }
+        self.save_layout();
         for signature in [old, after] {
             if !signature.is_empty() && !saved.seen.contains(&signature) {
                 saved.seen.push(signature);
@@ -306,6 +312,13 @@ impl DisplaysService {
             Ok(())
         })?;
         Ok(true)
+    }
+
+    /// The change itself worked, so a refusal here only costs a restart its layout.
+    fn save_layout(&self) {
+        if let Err(error) = self.platform.save() {
+            tracing::warn!(%error, "Windows did not store the display layout");
+        }
     }
 
     fn apply_connected(&self, outputs: &[Output], layout: Vec<(String, Placement)>) -> Result<(), Refusal> {
@@ -374,8 +387,9 @@ mod tests {
     use super::*;
     use crate::core::db;
 
-    /// Two side-by-side screens; "a" is the main one.
-    struct Fake(Mutex<Vec<Output>>);
+    /// Two side-by-side screens; "a" is the main one. The second list is what
+    /// Windows would return to after a restart.
+    struct Fake(Mutex<Vec<Output>>, Mutex<Vec<(String, Placement)>>);
 
     fn place(x: i32, group: u32) -> Placement {
         Placement { x, y: 0, width: 1920, height: 1080, refresh: (60, 1), rotation: 1, scaling: 1, group }
@@ -408,13 +422,21 @@ mod tests {
             }
             Ok(())
         }
+
+        fn save(&self) -> Result<(), String> {
+            *self.1.lock().unwrap() = placed(&self.outputs()?);
+            Ok(())
+        }
     }
 
     fn fixture(read_only: bool) -> (DisplaysService, Arc<Fake>, Database) {
         let output = |id: &str, x, group| Output {
             id: id.into(), name: Some("LG".into()), internal: false, placement: Some(place(x, group)),
         };
-        let fake = Arc::new(Fake(Mutex::new(vec![output("a", 0, 0), output("b", 1920, 1)])));
+        let fake = Arc::new(Fake(
+            Mutex::new(vec![output("a", 0, 0), output("b", 1920, 1)]),
+            Mutex::default(),
+        ));
         (DisplaysService::new(fake.clone(), read_only), fake, Database::new(db::open_in_memory().unwrap()))
     }
 
@@ -449,15 +471,28 @@ mod tests {
             // The page and the tray stay readable while the question is open.
             assert_eq!(service.view(&db).unwrap().displays.len(), 2);
             assert_eq!(service.change(&db, &extend, || true), Err(Refusal::Busy));
+            assert!(fake.1.lock().unwrap().is_empty(), "a restart now brings the old layout back");
             false
         };
         assert_eq!(service.change(&db, &second, answer), Ok(false));
         assert_eq!(on(&fake).len(), 2);
+        assert_eq!(fake.1.lock().unwrap().len(), 2);
         assert!(!service.view(&db).unwrap().can_undo);
 
         assert_eq!(service.change(&db, &second, || true), Ok(true));
         assert_eq!(service.change(&db, &extend, || panic!("seen before")), Ok(true));
         assert_eq!(service.change(&db, &second, || panic!("confirmed before")), Ok(true));
+    }
+
+    #[test]
+    fn a_known_layout_is_asked_again_when_every_lit_screen_goes_dark() {
+        let (service, fake, db) = fixture(false);
+        for topology in [Topology::Internal, Topology::External] {
+            service.change(&db, &Change::Topology { topology }, || true).unwrap();
+        }
+        let first = Change::Topology { topology: Topology::Internal };
+        assert_eq!(service.change(&db, &first, || false), Ok(false), "it may be switched off");
+        assert_eq!(on(&fake), [("b".to_owned(), 0)]);
     }
 
     #[test]

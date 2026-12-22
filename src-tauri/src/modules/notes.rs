@@ -94,6 +94,8 @@ pub struct Note {
     pub(crate) open: bool,
     pub(crate) trashed_at: Option<i64>,
     updated_at: i64,
+    /// Whether it ever held text.
+    written: bool,
     /// Screen pixels.
     pub(crate) position: Option<(i32, i32)>,
     /// Unscaled size of the unfolded window.
@@ -122,6 +124,8 @@ impl Note {
 #[derive(Default)]
 struct State {
     notes: BTreeMap<String, Note>,
+    /// Notes whose window was asked to save and close.
+    closing: BTreeSet<String>,
     /// Ids whose row is behind memory; one that is gone from `notes` is deleted.
     dirty: BTreeSet<String>,
 }
@@ -227,7 +231,9 @@ impl NotesService {
         Some(note)
     }
 
-    /// Take over what the note's window shows. `false` when it is too long.
+    /// Take over what the note's window shows. `false` when it is too long or
+    /// the note is gone. The window can be a moment behind: a reminder time that
+    /// has passed was sent before [`Self::ring`] and must not bring it back.
     pub(crate) fn edit(&self, id: &str, content: Content, now: i64) -> bool {
         if content.text.chars().count() > MAX_TEXT_CHARS {
             return false;
@@ -236,9 +242,21 @@ impl NotesService {
             if note.content.text != content.text {
                 note.updated_at = now;
             }
+            note.written |= !content.text.trim().is_empty();
+            let Content { remind_at, due, .. } = note.content;
             note.content = content;
-        });
-        true
+            if note.trashed_at.is_some() || note.content.remind_at.is_some_and(|at| at <= now) {
+                note.content.remind_at = remind_at;
+                note.content.due = due;
+            }
+        })
+    }
+
+    /// Whether this is the first request to close the note's window since it
+    /// opened. The page then saves and closes; a second request means that it
+    /// does not answer.
+    pub(crate) fn first_close_request(&self, id: &str) -> bool {
+        self.state().closing.insert(id.to_owned())
     }
 
     pub(crate) fn set_position(&self, id: &str, position: (i32, i32)) {
@@ -267,10 +285,8 @@ impl NotesService {
 
     /// Put a note away. One that was never written in is not worth keeping.
     pub(crate) fn close(&self, id: &str) {
-        let blank = self
-            .get(id)
-            .is_some_and(|note| note.content.text.trim().is_empty());
-        if blank {
+        self.state().closing.remove(id);
+        if self.get(id).is_some_and(|note| !note.written) {
             self.remove(id);
         } else {
             self.change(id, |note| {
@@ -311,9 +327,10 @@ impl NotesService {
     /// when its time passed while the app was closed.
     pub(crate) fn ring(&self, now: i64) -> Vec<Note> {
         let mut state = self.state();
-        let State { notes, dirty } = &mut *state;
+        let State { notes, dirty, .. } = &mut *state;
         notes
             .values_mut()
+            .filter(|note| note.trashed_at.is_none())
             .filter(|note| note.content.remind_at.is_some_and(|at| at <= now))
             .map(|note| {
                 note.content.remind_at = None;
@@ -426,6 +443,12 @@ mod tests {
         let blank = service.create(7).unwrap().id;
         service.close(&blank);
         assert!(service.get(&blank).is_none(), "nothing was written in it");
+        assert!(!service.edit(&blank, text("late"), 8), "said, not swallowed");
+
+        let emptied = write(&service, "cut by accident");
+        service.edit(&emptied, text(""), 9);
+        service.close(&emptied);
+        assert!(service.get(&emptied).is_some());
     }
 
     #[test]
@@ -436,7 +459,7 @@ mod tests {
             remind_at: Some(100),
             ..text("call")
         };
-        service.edit(&id, content, 3);
+        service.edit(&id, content.clone(), 3);
         service.close(&id);
         assert!(service.needs_the_app());
         assert!(service.ring(99).is_empty());
@@ -444,6 +467,14 @@ mod tests {
         assert_eq!(rung.len(), 1);
         assert!(rung[0].open && rung[0].content.due);
         assert!(service.ring(5001).is_empty());
+
+        // A save that left the window before the reminder went off.
+        service.edit(&id, content.clone(), 5001);
+        assert!(service.get(&id).unwrap().content.due);
+        assert!(service.ring(5002).is_empty());
+        service.trash(&id, 5003);
+        service.edit(&id, Content { remind_at: Some(9000), ..content }, 5004);
+        assert!(service.ring(9001).is_empty(), "the trash stays quiet");
     }
 
     #[test]

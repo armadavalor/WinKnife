@@ -168,8 +168,10 @@ pub(crate) trait WallpaperPlatform: Send + Sync {
     fn dpi(&self, window: HWND) -> u32;
     /// Signals that pause every monitor at once.
     fn pause_signals(&self) -> PauseSignals;
-    /// Whether a window hides the desktop, per monitor in [`Self::monitors`] order.
-    fn covered(&self) -> Vec<bool>;
+    /// Whether a window hides the desktop, per monitor in [`Self::monitors`]
+    /// order. One picture across all monitors (`spanning`) cannot rest in part,
+    /// so there the window in front decides for all of them.
+    fn covered(&self, spanning: bool) -> Vec<bool>;
 }
 
 pub(crate) fn place_virtual_desktop(
@@ -365,10 +367,14 @@ impl WallpaperPlatform for SystemWallpaper {
         }
     }
 
-    fn covered(&self) -> Vec<bool> {
+    fn covered(&self, spanning: bool) -> Vec<bool> {
         let Ok(monitors) = self.monitors() else {
             return Vec::new();
         };
+        // SAFETY: plain queries; a null or stale window covers nothing.
+        if spanning && unsafe { covered_monitor(GetForegroundWindow()) }.is_some() {
+            return vec![true; monitors.len()];
+        }
         let mut hidden: Vec<Rect> = Vec::new();
         // SAFETY: EnumWindows calls back synchronously with the pointer to `hidden`.
         if let Err(error) =
@@ -639,7 +645,7 @@ mod tests {
                 PauseSignals::default()
             }
 
-            fn covered(&self) -> Vec<bool> {
+            fn covered(&self, _spanning: bool) -> Vec<bool> {
                 vec![false]
             }
         }

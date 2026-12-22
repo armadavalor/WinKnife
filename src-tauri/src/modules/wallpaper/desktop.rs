@@ -110,7 +110,10 @@ impl Engine {
         let mut config = self.config.lock().map_err(|_| "wallpaper configuration is poisoned")?;
         if changed {
             let Some(db) = crate::managed_database(app) else { return Ok(()) };
-            *config = super::load(&db)?;
+            *config = super::load(&db).inspect_err(|_| {
+                // Not lost: the next tick reads it again.
+                self.needs_tick.store(true, Ordering::Release);
+            })?;
         }
         let enabled = self.permitted && config.preferences.enabled;
         self.enabled.store(enabled, Ordering::Release);
@@ -178,7 +181,8 @@ impl Engine {
         let paused = if self.platform.pause_signals().should_pause(config.preferences.pause_on_battery) {
             vec![true; display.offsets.len()]
         } else {
-            self.platform.covered()
+            let spanning = config.selected().is_some_and(|pack| pack.layout == Layout::VirtualDesktop);
+            self.platform.covered(spanning)
         };
         let next = page_url(&config, &display.offsets)?;
         let should_navigate = {

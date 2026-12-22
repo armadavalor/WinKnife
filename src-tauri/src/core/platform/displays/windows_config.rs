@@ -86,6 +86,13 @@ fn target(adapter: LUID, id: u32) -> Option<Target> {
 }
 
 type TargetKey = (u32, i32, u32);
+/// Source ids start at 0 on every adapter, so the adapter is part of the key.
+type SourceKey = (u32, i32, u32);
+
+fn source_key(path: &DISPLAYCONFIG_PATH_INFO) -> SourceKey {
+    let adapter = path.sourceInfo.adapterId;
+    (adapter.LowPart, adapter.HighPart, path.sourceInfo.id)
+}
 
 fn target_key(path: &DISPLAYCONFIG_PATH_INFO) -> TargetKey {
     let adapter = path.targetInfo.adapterId;
@@ -113,6 +120,7 @@ fn active(path: &DISPLAYCONFIG_PATH_INFO) -> bool {
 fn placement(
     path: &DISPLAYCONFIG_PATH_INFO,
     modes: &[DISPLAYCONFIG_MODE_INFO],
+    sources: &mut Vec<SourceKey>,
 ) -> Option<Placement> {
     // SAFETY: without QDC_VIRTUAL_MODE_AWARE the union holds the plain index,
     // and `infoType` says which member of the mode is valid.
@@ -122,6 +130,12 @@ fn placement(
     }
     let source = unsafe { mode.Anonymous.sourceMode };
     let rate = path.targetInfo.refreshRate;
+    let key = source_key(path);
+    let group = sources.iter().position(|other| *other == key);
+    let group = group.unwrap_or_else(|| {
+        sources.push(key);
+        sources.len() - 1
+    });
     Some(Placement {
         x: source.position.x,
         y: source.position.y,
@@ -130,7 +144,7 @@ fn placement(
         refresh: (rate.Numerator, rate.Denominator),
         rotation: path.targetInfo.rotation.0,
         scaling: path.targetInfo.scaling.0,
-        group: path.sourceInfo.id,
+        group: group as u32,
     })
 }
 
@@ -138,6 +152,7 @@ pub(super) fn outputs() -> Result<Vec<Output>, String> {
     let config = query(QDC_ALL_PATHS)?;
     let mut targets = targets(&config.paths);
     let mut outputs: Vec<Output> = Vec::new();
+    let mut sources = Vec::new();
     // Active paths first: they carry the placement.
     for path in config
         .paths
@@ -151,7 +166,7 @@ pub(super) fn outputs() -> Result<Vec<Output>, String> {
                 name: target.name,
                 internal: target.internal,
                 placement: active(path)
-                    .then(|| placement(path, &config.modes))
+                    .then(|| placement(path, &config.modes, &mut sources))
                     .flatten(),
             });
         }
@@ -216,6 +231,12 @@ pub(super) fn set_topology(topology: Topology) -> Result<(), String> {
 pub(super) fn apply(layout: &Layout) -> Result<(), String> {
     let config = build(layout)?;
     set(&config, SDC_VALIDATE)?;
+    set(&config, SDC_APPLY)
+}
+
+/// Make the layout in use the one Windows returns to, after a restart too.
+pub(super) fn save() -> Result<(), String> {
+    let config = query(QDC_ONLY_ACTIVE_PATHS)?;
     set(&config, SDC_APPLY | SDC_SAVE_TO_DATABASE)
 }
 
@@ -237,17 +258,13 @@ fn build(layout: &Layout) -> Result<Config, String> {
     let mut paths: Vec<DISPLAYCONFIG_PATH_INFO> = Vec::new();
     let mut modes: Vec<DISPLAYCONFIG_MODE_INFO> = Vec::new();
     // Clone group -> (source, index of its mode).
-    let mut groups: HashMap<u32, ((u32, i32, u32), u32)> = HashMap::new();
+    let mut groups: HashMap<u32, (SourceKey, u32)> = HashMap::new();
     for (id, wanted) in layout {
-        let source = |path: &DISPLAYCONFIG_PATH_INFO| {
-            let adapter = path.sourceInfo.adapterId;
-            (adapter.LowPart, adapter.HighPart, path.sourceInfo.id)
-        };
         let shared = wanted
             .as_ref()
             .and_then(|place| groups.get(&place.group))
             .copied();
-        let used: Vec<_> = paths.iter().map(source).collect();
+        let used: Vec<_> = paths.iter().map(source_key).collect();
         let mut path = *current
             .paths
             .iter()
@@ -256,8 +273,8 @@ fn build(layout: &Layout) -> Result<Config, String> {
                     .get(&target_key(path))
                     .is_some_and(|target| target.id == *id)
                     && match shared {
-                        Some((shared, _)) => source(path) == shared,
-                        None => !used.contains(&source(path)),
+                        Some((shared, _)) => source_key(path) == shared,
+                        None => !used.contains(&source_key(path)),
                     }
             })
             // The path in use keeps its source, so windows stay where they are.
@@ -288,7 +305,7 @@ fn build(layout: &Layout) -> Result<Config, String> {
                                 },
                             },
                         });
-                        groups.insert(place.group, (source(&path), index));
+                        groups.insert(place.group, (source_key(&path), index));
                         index
                     }
                 };
@@ -341,6 +358,9 @@ mod tests {
         }
         let accepted = |layout: &Layout| set(&build(layout).unwrap(), SDC_VALIDATE);
         assert_eq!(accepted(&layout), Ok(()));
+        // What `save` hands back to Windows.
+        let in_use = query(QDC_ONLY_ACTIVE_PATHS).unwrap();
+        assert_eq!(set(&in_use, SDC_VALIDATE), Ok(()));
         assert_eq!(accepted(&layout[..1].to_vec()), Ok(()));
         for output in outputs.iter().filter(|output| output.placement.is_none()) {
             let mut more = layout.clone();
@@ -349,5 +369,23 @@ mod tests {
             let _ = accepted(&more);
         }
         assert!(build(&vec![("missing".into(), None)]).is_err());
+    }
+
+    #[test]
+    fn the_same_source_number_on_two_adapters_is_not_a_mirror() {
+        let mode = DISPLAYCONFIG_MODE_INFO {
+            infoType: DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
+            ..Default::default()
+        };
+        let path = |adapter: u32, source: u32| {
+            let mut path = DISPLAYCONFIG_PATH_INFO::default();
+            path.sourceInfo.adapterId.LowPart = adapter;
+            path.sourceInfo.id = source;
+            path
+        };
+        let mut sources = Vec::new();
+        let groups = [path(1, 0), path(2, 0), path(1, 0), path(1, 1)]
+            .map(|path| placement(&path, &[mode], &mut sources).unwrap().group);
+        assert_eq!(groups, [0, 1, 0, 2]);
     }
 }
