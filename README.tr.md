@@ -19,7 +19,7 @@ Her bulgunun bir nedeni vardır. Kaldırılan her dosya önce karantinaya alın�
 
 </div>
 
-**Durum:** Yirmi altı araç uygulanmış durumda; güncel sürüm v0.7.0. Arayüz İngilizce ve Türkçe.
+**Durum:** Yirmi altı araç uygulanmış durumda; güncel sürüm v0.7.1. Arayüz İngilizce ve Türkçe.
 
 | Araç | İşlev |
 | --- | --- |
@@ -86,7 +86,7 @@ bir test oturumu ister. Ayrıntılar [yayın yönergesinde](docs/RELEASING.md).
 `--dry-run` yalnızca gerçek kapatma/uyku işlemlerini engeller; dosya temizliği,
 başlangıç değişiklikleri ve karantina temizliğini engellemez.
 
-Taşınabilir ZIP, uygulama ile gerekli `rules/` klasörünü birlikte içerir.
+Taşınabilir ZIP, uygulama ile gerekli `rules/` ve `wallpapers/` klasörlerini birlikte içerir.
 Veriler Windows'un roaming uygulama verisindeki `com.winknife.app` klasöründe
 kalır; ZIP kullanmak verileri USB belleğe taşımaz.
 

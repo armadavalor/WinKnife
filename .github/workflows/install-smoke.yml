@@ -40,7 +40,7 @@ jobs:
           if ($env:RELEASE_RUN) {
             gh run download $env:RELEASE_RUN -R $env:GITHUB_REPOSITORY -n winknife-release-candidate -D dl
           } else {
-            gh release download "v$env:VERSION" -R $env:GITHUB_REPOSITORY -p "*-setup.exe" -p SHA256SUMS.txt -D dl
+            gh release download "v$env:VERSION" -R $env:GITHUB_REPOSITORY -p "*-setup.exe" -p "*-portable.zip" -p SHA256SUMS.txt -D dl
           }
           $exe = Get-ChildItem dl -Filter *-setup.exe | Select-Object -First 1
           $want = (Select-String -Path dl/SHA256SUMS.txt -Pattern $exe.Name).Line.Split(' ')[0]
@@ -58,6 +58,14 @@ jobs:
           $arp = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WinKnife'
           if ($arp.DisplayVersion -ne $env:VERSION) { throw "ARP version $($arp.DisplayVersion)" }
           "DIR=$dir" >> $env:GITHUB_ENV
+
+      - name: Portable ZIP has every installed file
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-ChildItem dl -Filter *-portable.zip).FullName portable
+          $missing = Get-ChildItem $env:DIR -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($env:DIR, $_.FullName) } |
+            Where-Object { $_ -ne 'uninstall.exe' -and -not (Test-Path (Join-Path portable $_)) }
+          if ($missing) { throw "missing from the portable ZIP: $($missing -join ', ')" }
 
       - name: Launch and screenshot
         shell: pwsh

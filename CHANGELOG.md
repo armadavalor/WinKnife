@@ -6,7 +6,10 @@ live in [docs/CHANGELOG-DEV.md](docs/CHANGELOG-DEV.md).
 
 ## [Unreleased]
 
-## [0.7.0] — 2026-12-23
+## [0.7.1] — 2026-12-23
+
+0.7.0 was tagged but not published: its portable ZIP missed the built-in
+wallpaper. Its contents ship here.
 
 ### Added
 
