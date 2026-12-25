@@ -10,6 +10,7 @@
 
   import { restorePointCreate, restorePointOpenSettings, restorePointStatus } from "$lib/api";
   import PageHeader from "$lib/components/PageHeader.svelte";
+  import TitleInfo from "$lib/components/TitleInfo.svelte";
   import { t, tReason, tModuleDescription, tModuleName } from "$lib/i18n";
   import { moduleStore } from "$lib/stores/modules.svelte";
   import { isApiError, type CreateOutcome, type RestorePointStatus } from "$lib/types";
@@ -103,9 +104,7 @@
   {/if}
 
   <section class="flex flex-col gap-2 rounded-xl border border-surface-3/60 panel p-6">
-    <span class="text-xs font-medium uppercase tracking-wider text-ink-faint">
-      {t("restorePoint.statusLabel")}
-    </span>
+    <TitleInfo tag="h2" title={t("restorePoint.statusLabel")} />
     {#if status}
       <p class="text-sm font-medium">{t(`restorePoint.protection.${status.protection}`)}</p>
       <p class="text-xs leading-relaxed text-ink-muted">{tReason(status)}</p>
@@ -116,12 +115,12 @@
 
   <section class="flex flex-col gap-4 rounded-xl border border-surface-3/60 panel p-6">
     <div class="flex flex-col gap-2">
-      <label
-        class="text-xs font-medium uppercase tracking-wider text-ink-faint"
+      <TitleInfo
+        title={t("restorePoint.descriptionLabel")}
+        info={t("restorePoint.descriptionHint", { max: maxChars })}
         for="restore-description"
-      >
-        {t("restorePoint.descriptionLabel")}
-      </label>
+        class="text-sm text-ink"
+      />
       <input
         id="restore-description"
         type="text"
@@ -131,9 +130,6 @@
         disabled={creating}
         class="rounded-lg border border-surface-3 bg-surface-0 px-3 py-1.5 text-sm text-ink"
       />
-      <p class="text-xs text-ink-faint">
-        {t("restorePoint.descriptionHint", { max: maxChars })}
-      </p>
     </div>
 
     <div class="flex items-center gap-2">

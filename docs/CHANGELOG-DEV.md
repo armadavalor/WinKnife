@@ -3178,3 +3178,12 @@ that 0.5.0 is accepted. The description no longer says "no network calls": it na
 the optional update reminder. The README gives the winget command.
 
 **Deferred.** `winget install --manifest` was not run locally.
+
+## 2026-12-25 — Title + (i) on Environment variables and Restore point
+
+**Built.** The note under "System variables" and the hint under the restore point
+description moved into the (i) next to their titles (`TitleInfo`). The System
+Protection title is now an `h2` in the same style as Settings.
+
+**Decisions.** The review note, the UAC explanation, the status reason, results and
+the System Protection settings hint stay on the page: they matter before a click.
