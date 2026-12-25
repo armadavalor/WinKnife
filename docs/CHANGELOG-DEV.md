@@ -3170,3 +3170,11 @@ through the app's own updater (`update_from`, `scripts/qa/update-smoke.mjs`).
 
 **Deferred.** The winget manifest for 0.7.1 waits until the 0.5.0 submission is
 accepted; the manifest check is skipped for a version without one.
+
+## 2026-12-25 — winget 0.7.1
+
+**Built.** The 0.7.1 winget manifest, submitted as microsoft/winget-pkgs#517279 now
+that 0.5.0 is accepted. The description no longer says "no network calls": it names
+the optional update reminder. The README gives the winget command.
+
+**Deferred.** `winget install --manifest` was not run locally.
