@@ -73,7 +73,7 @@ Flagged anyway? See the [antivirus false-positive note](docs/ANTIVIRUS-FALSE-POS
 
 ## Verify this download
 
-Get WinKnife only from the [GitHub releases page](https://github.com/armadavalor/WinKnife/releases) (`armadavalor/WinKnife`). A winget package (`armadavalor.WinKnife`) is submitted to the winget community repository and may not be available yet; there is no Scoop package. Copies from anywhere else are not ours.
+Get WinKnife only from the [GitHub releases page](https://github.com/armadavalor/WinKnife/releases) (`armadavalor/WinKnife`) or with `winget install --id armadavalor.WinKnife -e`, which can lag a release or two behind; there is no Scoop package. Copies from anywhere else are not ours.
 
 Check the SHA-256 against `SHA256SUMS.txt` from the same release:
 
