@@ -13,6 +13,7 @@
   import EmptyState from "$lib/components/EmptyState.svelte";
   import LoadingNote from "$lib/components/LoadingNote.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
+  import TitleInfo from "$lib/components/TitleInfo.svelte";
   import { t, tReason, tModuleDescription, tModuleName } from "$lib/i18n";
   import { moduleStore } from "$lib/stores/modules.svelte";
   import {
@@ -434,8 +435,7 @@
     </section>
 
     <section class="flex flex-col gap-2">
-      <h2 class="text-sm font-semibold">{t("envVars.systemTitle")}</h2>
-      <p class="text-xs text-ink-muted">{t("envVars.systemNote")}</p>
+      <TitleInfo tag="h2" title={t("envVars.systemTitle")} info={t("envVars.systemNote")} />
       <ul class="flex flex-col gap-2">
         {#each listing.system as v (v.name)}
           {@render variable(v)}
