@@ -4,10 +4,9 @@
 
 # WinKnife
 
-### Sürekli güncellenen 20+ Windows aracı. Hızlı, güvenilir, kullanımı kolay.
+### Windows'un İsveç çakısı. Düzenli olarak yeni araçlar eklenir.
 
-Diskleri temizleyin, yinelenen dosyaları bulun, başlangıç öğelerini düzenleyin, dosyaların kilidini açın, Windows'u özelleştirin, hata olursa tek tıkta geri alın.
-Her bulgunun bir nedeni vardır. Kaldırılan her dosya önce karantinaya alınır.
+Sürekli büyüyen, çok amaçlı ve açık kaynaklı bir araç seti. Rust, Tauri v2 ve Svelte 5 ile yazıldı.
 
 [![CI](https://github.com/armadavalor/WinKnife/actions/workflows/ci.yml/badge.svg)](https://github.com/armadavalor/WinKnife/actions/workflows/ci.yml)
 [![Son sürüm](https://img.shields.io/github/v/release/armadavalor/WinKnife)](https://github.com/armadavalor/WinKnife/releases/latest)
@@ -19,10 +18,15 @@ Her bulgunun bir nedeni vardır. Kaldırılan her dosya önce karantinaya alın�
 
 </div>
 
-**Durum:** Yirmi altı araç uygulanmış durumda; güncel sürüm v0.7.1. Arayüz İngilizce ve Türkçe.
+**Durum:** Güncel sürüm v0.7.1. Arayüz İngilizce ve Türkçe.
 
 | Araç | İşlev |
 | --- | --- |
+| Ekranlar | Windows + P seçenekleri, her ekran için aç/kapa ve kayıtlı düzenler; tepsi menüsünde de var. Tanımadığı düzen, onaylamazsan 15 saniyede geri alınır. |
+| Ekran parlaklığı | Ekranları tek tek ya da birlikte ayarlar; profiller ve destekleyen ekranlarda kontrast. |
+| Yapışkan notlar | Masaüstünde biçimli notlar, listeler, hesaplar ve hatırlatıcılar; yalnız bu bilgisayarda saklanır. |
+| Canlı duvar kağıdı | Hazır sahne, kendi videoların ya da HTML klasörlerin, Wallpaper Engine video ve web projeleri. Çevrimdışı çalışır, üstü kapanınca duraklar. |
+| Görev çubuğu stili | Saydam, düz renk, bulanık ya da akrilik görev çubuğu; kapatınca ya da uygulamadan çıkınca Windows görünümü döner. |
 | Disk temizleyici | Önce tarar; nedenleri ve riskleri gösterir. Seçilen dosyaları karantinaya taşır, önceki taramanın özetini gösterir. |
 | Aynı dosyaları bulma | İçeriği aynı dosyaları, aynı içerikli klasörleri ve benzer görselleri bulur; seçilen kopyalar onayla karantinaya alınır. |
 | Disk haritası | Klasörlerin kullandığı alanı gösterir; alt klasörleri incelemeyi sağlar. |
@@ -44,11 +48,6 @@ Her bulgunun bir nedeni vardır. Kaldırılan her dosya önce karantinaya alın�
 | Ağ | Hangi işlemin hangi portu dinlediği ya da kullandığı; DNS önbelleğini temizleme. Gerisi salt okunur. |
 | Onarım kiti | Windows'un kendi SFC ve DISM denetimleri, her biri tek tıkla; tam komut önce gösterilir. Ağ yığını ve Windows Update sıfırlama da var. |
 | DNS değiştirici | Ağ bağdaştırıcısı başına DNS sağlayıcısı seçer; önceki ayar saklanır ve geri konabilir. |
-| Ekranlar | Windows + P seçenekleri, her ekran için aç/kapa ve kayıtlı düzenler; tepsi menüsünde de var. Tanımadığı düzen, onaylamazsan 15 saniyede geri alınır. |
-| Ekran parlaklığı | Ekranları tek tek ya da birlikte ayarlar; profiller ve destekleyen ekranlarda kontrast. |
-| Görev çubuğu stili | Saydam, düz renk, bulanık ya da akrilik görev çubuğu; kapatınca ya da uygulamadan çıkınca Windows görünümü döner. |
-| Canlı duvar kağıdı | Hazır sahne, kendi videoların ya da HTML klasörlerin, Wallpaper Engine video ve web projeleri. Çevrimdışı çalışır, üstü kapanınca duraklar. |
-| Yapışkan notlar | Masaüstünde biçimli notlar, listeler, hesaplar ve hatırlatıcılar; yalnız bu bilgisayarda saklanır. |
 
 ## Güvenlik ve gizlilik
 

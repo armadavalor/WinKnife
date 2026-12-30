@@ -4,10 +4,9 @@
 
 # WinKnife
 
-### 20+ Windows tools and more to come. Fast, reliable, easy to use.
+### The Swiss army knife for Windows, with new tools added regularly.
 
-Clean disks, hunt duplicates, tame startup, unlock files, tweak Windows, did a mistake? undo it with just a click.<br>
-Every finding comes with a reason. Every removal goes to quarantine first.
+A multipurpose, open-source toolkit that keeps growing. Built with Rust, Tauri v2 and Svelte 5.
 
 [![CI](https://github.com/armadavalor/WinKnife/actions/workflows/ci.yml/badge.svg)](https://github.com/armadavalor/WinKnife/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/armadavalor/WinKnife)](https://github.com/armadavalor/WinKnife/releases/latest)
@@ -19,10 +18,15 @@ Every finding comes with a reason. Every removal goes to quarantine first.
 
 </div>
 
-**Status:** twenty-six tools; current release v0.7.1. Interface in English and Turkish.
+**Status:** current release v0.7.1. Interface in English and Turkish.
 
 | Tool | What works |
 | --- | --- |
+| Displays | The Windows + P choices, a switch for every screen and saved layouts; also in the tray menu. An unfamiliar layout is undone after 15 seconds unless you keep it. |
+| Monitor brightness | Brightness per display or together, profiles, contrast where the display supports it. |
+| Sticky notes | Notes on the desktop with formatting, checklists, sums and reminders; stored only on this PC. |
+| Live wallpaper | Built-in scene, your own videos or HTML folders, Wallpaper Engine video and web projects. Runs offline and pauses when covered. |
+| Taskbar style | Clear, solid, blurred or acrylic taskbar; the Windows look returns when it is off or the app exits. |
 | Disk Cleaner | Read-only scans, reasons and risk buckets, selected cleanup through quarantine, previous scan summary. |
 | Duplicate Finder | Byte-identical files, folders with the same contents and similar images; review before quarantining selected copies. |
 | Disk map | Folder sizes, drill-down and a treemap to investigate disk usage. |
@@ -44,11 +48,6 @@ Every finding comes with a reason. Every removal goes to quarantine first.
 | Network | Which process listens on or talks to which port; DNS cache flush. Read-only otherwise. |
 | Repair Kit | Windows' own SFC and DISM checks, one click each; the exact command is shown first. Also network stack and Windows Update resets. |
 | DNS switcher | Pick a DNS provider per network adapter; the previous setting is saved and can be restored. |
-| Displays | The Windows + P choices, a switch for every screen and saved layouts; also in the tray menu. An unfamiliar layout is undone after 15 seconds unless you keep it. |
-| Monitor brightness | Brightness per display or together, profiles, contrast where the display supports it. |
-| Taskbar style | Clear, solid, blurred or acrylic taskbar; the Windows look returns when it is off or the app exits. |
-| Live wallpaper | Built-in scene, your own videos or HTML folders, Wallpaper Engine video and web projects. Runs offline and pauses when covered. |
-| Sticky notes | Notes on the desktop with formatting, checklists, sums and reminders; stored only on this PC. |
 
 ## Safety and privacy
 
