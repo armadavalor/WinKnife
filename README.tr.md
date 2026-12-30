@@ -4,10 +4,9 @@
 
 # WinKnife
 
-### Windows'un İsveç çakısı: tek uygulamada 26 araç, devamı da geliyor.
+### Windows'un İsveç çakısı. Düzenli olarak yeni araçlar eklenir.
 
-Ekranlar arasında geçin, parlaklığı ayarlayın, masaüstüne not bırakın, diskinizin haritasını çıkarın, yinelenen dosyaları bulun, başlangıç öğelerini düzenleyin, dosyaların kilidini açın, DNS değiştirin, Windows'u özelleştirin.<br>
-Temizlik de var: her bulgunun bir nedeni vardır, temizlenen dosyalar önce karantinaya alınır.
+Sürekli büyüyen, çok amaçlı ve açık kaynaklı bir araç seti. Rust, Tauri v2 ve Svelte 5 ile yazıldı.
 
 [![CI](https://github.com/armadavalor/WinKnife/actions/workflows/ci.yml/badge.svg)](https://github.com/armadavalor/WinKnife/actions/workflows/ci.yml)
 [![Son sürüm](https://img.shields.io/github/v/release/armadavalor/WinKnife)](https://github.com/armadavalor/WinKnife/releases/latest)
@@ -19,7 +18,7 @@ Temizlik de var: her bulgunun bir nedeni vardır, temizlenen dosyalar önce kara
 
 </div>
 
-**Durum:** Yirmi altı araç uygulanmış durumda; güncel sürüm v0.7.1. Arayüz İngilizce ve Türkçe.
+**Durum:** Güncel sürüm v0.7.1. Arayüz İngilizce ve Türkçe.
 
 | Araç | İşlev |
 | --- | --- |

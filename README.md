@@ -4,10 +4,9 @@
 
 # WinKnife
 
-### The Swiss army knife for Windows: 26 tools in one app, and more to come.
+### The Swiss army knife for Windows, with new tools added regularly.
 
-Switch displays, set monitor brightness, keep notes on the desktop, map your disk, find duplicates, tame startup, unlock files, change DNS, tweak Windows.<br>
-Cleanup is in there too: every finding comes with a reason, and cleaned files go to quarantine first.
+A multipurpose, open-source toolkit that keeps growing. Built with Rust, Tauri v2 and Svelte 5.
 
 [![CI](https://github.com/armadavalor/WinKnife/actions/workflows/ci.yml/badge.svg)](https://github.com/armadavalor/WinKnife/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/armadavalor/WinKnife)](https://github.com/armadavalor/WinKnife/releases/latest)
@@ -19,7 +18,7 @@ Cleanup is in there too: every finding comes with a reason, and cleaned files go
 
 </div>
 
-**Status:** twenty-six tools; current release v0.7.1. Interface in English and Turkish.
+**Status:** current release v0.7.1. Interface in English and Turkish.
 
 | Tool | What works |
 | --- | --- |
